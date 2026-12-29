@@ -157,7 +157,7 @@ export default function Registry() {
 
       {sender.progress ? <div className="dock"><Sending sender={sender} /></div> : picked.size > 0 && (
         <div className="dock tools-dock">
-          <span>{picked.size} {picked.size === 1 ? 'elegida' : 'elegidas'} <button className="link" onClick={() => setPicked(new Set())}><X />Quitar</button></span>
+          <span>{picked.size} {picked.size === 1 ? 'elegida' : 'elegidas'} <button className="link" onClick={() => setPicked(new Set())}><X />Desmarcar</button></span>
           <button onClick={() => setSheet('send')}><Send />Enviar QR</button>
           <button onClick={() => setSheet('add')}><CalendarPlus />Añadir a fiesta</button>
           <button className="bad" onClick={() => setSheet('delete')}><Trash2 />Eliminar</button>

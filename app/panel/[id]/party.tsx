@@ -229,7 +229,7 @@ export default function PartyPanel({ id, me }: { id: number; me: Me }) {
 
       {chosen.length > 0 && !progress && (
         <div className="dock tools-dock">
-          <span>{chosen.length} {chosen.length === 1 ? 'elegida' : 'elegidas'} <button className="link" onClick={() => setPicked(new Set())}><X />Quitar</button></span>
+          <span>{chosen.length} {chosen.length === 1 ? 'elegida' : 'elegidas'} <button className="link" onClick={() => setPicked(new Set())}><X />Desmarcar</button></span>
           {can(me, 'send') && party.starts && !party.past && <button disabled={busy} onClick={() => setSheet('send')}><Send />Enviar QR</button>}
           {can(me, 'edit') && party.types.length > 1 && <button disabled={busy} onClick={() => setSheet('type')}><Tag />Tipo</button>}
           {can(me, 'edit') && (allOff
