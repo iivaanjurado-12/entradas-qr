@@ -3,21 +3,21 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
 import Cover from '@/components/cover';
 import { api, hour } from '@/lib/client';
-import { ink, longDate, time, when } from '@/lib/dates';
-import type { Party } from '@/lib/events';
+import { ink, longDate, time } from '@/lib/dates';
+import { can, type Me } from '@/lib/perms';
 
 type Person = { id: number; name: string; dni: string; usedAt: string | null; usedDoor: string | null };
-type Result = 'valid' | 'used' | 'cancelled' | 'unknown' | 'other' | 'closed';
-type TicketParty = { name: string; starts: string | null; ends: string | null };
+type Result = 'valid' | 'used' | 'cancelled' | 'unknown' | 'other' | 'date';
+type TicketParty = { name: string; starts: string | null; ends: string | null; color: string; past: boolean };
 type Key = { token: string } | { id: number };
 type View =
   | { kind: 'scan' }
   | { kind: 'checking' }
   | { kind: 'offline'; key: Key; scanId: string }
   | { kind: 'result'; result: Result; person: Person | null; party?: TicketParty | null; scanId: string };
-type Found = { id: number; name: string; dni: string; usedAt: string | null; cancelled: boolean };
+type Found = { id: number; name: string; dni: string; usedAt: string | null; cancelled: boolean; party: string; open: boolean; starts: string | null };
 
-const TITLE: Record<Result, string> = { valid: 'VÁLIDA', used: 'YA USADA', cancelled: 'ANULADA', unknown: 'NO EXISTE', other: 'OTRA FIESTA', closed: 'FUERA DE HORA' };
+const TITLE: Record<Result, string> = { valid: 'VÁLIDA', used: 'YA USADA', cancelled: 'ANULADA', unknown: 'NO EXISTE', other: 'OTRA FIESTA', date: 'NO ES HOY' };
 
 let audio: AudioContext | undefined;
 function signal(ok: boolean) {
@@ -35,64 +35,23 @@ function signal(ok: boolean) {
   } catch {}
 }
 
-type Doors = { open: Party[]; next: { name: string; starts: string } | null };
+type DoorParty = { id: number; name: string; color: string; has_poster: boolean; poster_v: number; starts: string | null; ends: string | null; inside: number | null; total: number | null };
+type Doors = { open: DoorParty[]; next: { name: string; starts: string } | null };
 
-/** Elige sola la fiesta de hoy. Si hay varias abiertas a la vez, pregunta cuál es. */
-export default function Door({ door, admin }: { door: string; admin: boolean }) {
+/** Siempre abierto: cada QR dice de qué fiesta es, y solo pasa si esa fiesta es la de ahora. */
+export default function Scanner({ me }: { me: Me }) {
   const [doors, setDoors] = useState<Doors | null>(null);
-  const [picked, setPicked] = useState<number | null>(null);
-  const [error, setError] = useState('');
-
-  const load = useCallback(() => api<Doors>('/api/door', {}, 'POST', 10_000).then((d) => { setDoors(d); setError(''); }, (e) => setError((e as Error).message)), []);
+  const [only, setOnly] = useState<number | null>(null);
+  const loadDoors = useCallback(() => api<Doors>('/api/door', {}, 'POST', 10_000).then(setDoors, () => {}), []);
   useEffect(() => {
-    void load();
-    const t = setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 60_000);
+    void loadDoors();
+    const t = setInterval(() => { if (document.visibilityState === 'visible') void loadDoors(); }, 30_000);
     return () => clearInterval(t);
-  }, [load]);
-
-  const party = doors?.open.find((p) => p.id === picked) ?? (doors?.open.length === 1 ? doors.open[0] : null);
-  const bar = (
-    <header className="bar">
-      <strong>{door}</strong>
-      <nav>
-        {doors && doors.open.length > 1 && party && <button className="link" onClick={() => setPicked(null)}>Cambiar fiesta</button>}
-        {admin && <a href="/panel">Panel</a>}
-        <button className="link" onClick={() => api('/api/logout').finally(() => { location.href = '/login'; })}>Salir</button>
-      </nav>
-    </header>
-  );
-
-  if (party) return <Scanner key={party.id} party={party} bar={bar} />;
-  return (
-    <main className="door">
-      {bar}
-      {!doors ? <p>{error || 'Buscando la fiesta de hoy…'}</p> : doors.open.length > 1 ? (
-        <>
-          <h1 className="display">¿Qué fiesta controlas?</h1>
-          <div className="pick">
-            {doors.open.map((p) => (
-              <button key={p.id} onClick={() => setPicked(p.id)}>
-                <Cover party={p} />
-                <span><b>{p.name}</b>{p.starts && time(p.starts)}{p.place && `, ${p.place}`}</span>
-              </button>
-            ))}
-          </div>
-        </>
-      ) : (
-        <div className="closed">
-          <h1 className="display">Hoy no hay fiesta</h1>
-          {doors.next ? <p>La siguiente es {doors.next.name}: {longDate(doors.next.starts)}, a las {time(doors.next.starts)}. El escáner se abre 6 horas antes.</p> : <p>No hay ninguna fiesta próxima con fecha.</p>}
-          <button onClick={load}>Volver a mirar</button>
-        </div>
-      )}
-    </main>
-  );
-}
-
-function Scanner({ party, bar }: { party: Party; bar: React.ReactNode }) {
-  const eventId = party.id;
-  const [inside, setInside] = useState(party.inside);
-  useEffect(() => setInside(party.inside), [party.inside]);
+  }, [loadDoors]);
+  const open = doors?.open ?? [];
+  const locked = open.length > 1 ? open.find((p) => p.id === only) : undefined;
+  const eventId = locked?.id ?? null;
+  const party = locked ?? (open.length === 1 ? open[0] : undefined);
   const [view, setView] = useState<View>({ kind: 'scan' });
   const [camera, setCamera] = useState<'off' | 'starting' | 'on'>('off');
   const [cameraError, setCameraError] = useState('');
@@ -114,9 +73,9 @@ function Scanner({ party, bar }: { party: Party; bar: React.ReactNode }) {
     const scanId = retryId ?? crypto.randomUUID();
     for (let i = 0; ; i++) {
       try {
-        const r = await api<{ result: Result; person: Person | null; party?: TicketParty | null; inside: number }>('/api/scan', { ...key, eventId, scanId }, 'POST', 7000);
+        const r = await api<{ result: Result; person: Person | null; party?: TicketParty | null }>('/api/scan', { ...key, eventId, scanId }, 'POST', 7000);
         signal(r.result === 'valid');
-        setInside(r.inside);
+        void loadDoors();
         setView({ kind: 'result', ...r, scanId });
         break;
       } catch {
@@ -129,7 +88,7 @@ function Scanner({ party, bar }: { party: Party; bar: React.ReactNode }) {
       }
     }
     busy.current = false;
-  }, [eventId]);
+  }, [eventId, loadDoors]);
 
   const next = () => {
     setView({ kind: 'scan' });
@@ -141,8 +100,8 @@ function Scanner({ party, bar }: { party: Party; bar: React.ReactNode }) {
 
   async function reject(person: Person, scanId: string) {
     try {
-      const r = await api<{ inside: number }>('/api/scan', { id: person.id, eventId, scanId, reject: true }, 'POST', 8000);
-      setInside(r.inside);
+      await api('/api/scan', { id: person.id, scanId, reject: true }, 'POST', 8000);
+      void loadDoors();
       setNotice(`Entrada de ${person.name} devuelta: sigue sin usar.`);
       next();
     } catch {
@@ -242,23 +201,45 @@ function Scanner({ party, bar }: { party: Party; bar: React.ReactNode }) {
     if (text.trim().length < 3) return setFound(null);
     let live = true;
     const t = setTimeout(() => {
-      api<{ people: Found[] }>('/api/search', { text, eventId }, 'POST', 8000)
+      api<{ people: Found[] }>('/api/search', { text }, 'POST', 8000)
         .then((r) => live && setFound(r.people))
         .catch(() => live && setNotice('No se ha podido buscar. Comprueba la conexión.'));
     }, 300);
     return () => { live = false; clearTimeout(t); };
-  }, [text, eventId]);
+  }, [text]);
 
   const color = view.kind === 'result' ? (view.result === 'valid' ? 'ok' : 'bad') : view.kind === 'offline' ? 'warn' : '';
 
   return (
-    <main className="door" style={{ '--c': party.color, '--ink': ink(party.color) } as React.CSSProperties}>
-      {bar}
-      <div className="now">
-        <Cover party={party} />
-        <div><b>{party.name}</b><span>{party.starts && party.ends && `${time(party.starts)} a ${time(party.ends)}`}</span></div>
-        <p><b>{inside}</b> de {party.total}</p>
-      </div>
+    <main className="door" style={{ '--c': party?.color, '--ink': party && ink(party.color) } as React.CSSProperties}>
+      <header className="bar">
+        <strong>{me.name}</strong>
+        <nav>
+          {can(me, 'view') && <a href="/panel">Panel</a>}
+          <button className="link" onClick={() => api('/api/logout').finally(() => { location.href = '/login'; })}>Salir</button>
+        </nav>
+      </header>
+
+      {party ? (
+        <div className="now">
+          <Cover party={party} />
+          <div><b>{party.name}</b><span>{party.starts && party.ends && `${time(party.starts)} a ${time(party.ends)}`}</span></div>
+          {party.inside !== null && <p><b>{party.inside}</b> de {party.total}</p>}
+        </div>
+      ) : doors && (
+        <p className="today">
+          {open.length > 1 ? `Hoy hay ${open.length} fiestas. Cada QR te dirá de cuál es.` : 'Ahora no hay ninguna fiesta abierta. Puedes leer entradas, pero ninguna dará paso.'}
+          {!open.length && doors.next && ` La siguiente es ${doors.next.name}, ${longDate(doors.next.starts).toLowerCase()}.`}
+        </p>
+      )}
+      {open.length > 1 && (
+        <label className="only">Dejar pasar a
+          <select value={eventId ?? 0} onChange={(e) => setOnly(Number(e.target.value) || null)}>
+            <option value={0}>Todas las fiestas de hoy</option>
+            {open.map((p) => <option key={p.id} value={p.id}>Solo {p.name}</option>)}
+          </select>
+        </label>
+      )}
 
       <div className={`cam ${camera === 'on' ? 'live' : ''}`}>
         <video ref={video} playsInline muted />
@@ -275,7 +256,7 @@ function Scanner({ party, bar }: { party: Party; bar: React.ReactNode }) {
 
       {notice && <p className="notice" role="status">{notice}</p>}
 
-      <section className="manual">
+      {can(me, 'search') && <section className="manual">
         <label>
           Buscar sin QR
           <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Nombre o DNI" autoComplete="off" />
@@ -284,15 +265,15 @@ function Scanner({ party, bar }: { party: Party; bar: React.ReactNode }) {
           <ul>
             {found.map((p) => (
               <li key={p.id}>
-                <div><b>{p.name}</b><span>{p.dni}</span></div>
-                {p.cancelled ? <em>Anulada</em> : p.usedAt ? <em>Entró {hour(p.usedAt)}</em> : (
+                <div><b>{p.name}</b><span>{p.dni}</span><span>{p.party}{!p.open && p.starts && `, ${longDate(p.starts).toLowerCase()}`}</span></div>
+                {p.cancelled ? <em>Anulada</em> : p.usedAt ? <em>Entró {hour(p.usedAt)}</em> : !p.open || (eventId && p.party !== party?.name) ? <em className="no">No es hoy aquí</em> : (
                   <button onClick={(e) => { e.currentTarget.blur(); void check({ id: p.id }); }}>Dar entrada</button>
                 )}
               </li>
             ))}
           </ul>
         ))}
-      </section>
+      </section>}
 
       {view.kind !== 'scan' && (
         <div className={`result ${color}`} role="alertdialog" aria-live="assertive">
@@ -310,22 +291,23 @@ function Scanner({ party, bar }: { party: Party; bar: React.ReactNode }) {
           {view.kind === 'result' && (
             <>
               <h1>{TITLE[view.result]}</h1>
-              {view.person && view.result !== 'other' && (
+              {view.person && (
                 <div className="id">
                   <div className="who">{view.person.name}</div>
                   <div className="dni">{view.person.dni}</div>
+                  {view.party && (
+                    <div className="for" style={{ background: view.party.color, color: ink(view.party.color) }}>
+                      <b>{view.party.name}</b>
+                      {view.party.starts ? `${longDate(view.party.starts)}, ${time(view.party.starts)}` : 'Sin fecha'}
+                    </div>
+                  )}
                 </div>
               )}
               {view.result === 'valid' && <p>Compara el nombre y el número con el DNI físico.</p>}
               {view.result === 'used' && view.person?.usedAt && <p>Ya entró: {hour(view.person.usedAt)}, {view.person.usedDoor}.</p>}
               {view.result === 'cancelled' && <p>La organización ha anulado esta entrada.</p>}
-              {view.result === 'other' && view.party && (
-                <>
-                  <div className="id"><div className="who">{view.party.name}</div><p>{when(view.party.starts, view.party.ends)}</p></div>
-                  <p>Esta entrada es de esa fiesta, no de la que controlas. No se ha marcado como usada.</p>
-                </>
-              )}
-              {view.result === 'closed' && <p>La puerta de esta fiesta está cerrada a esta hora. No se ha marcado como usada.</p>}
+              {view.result === 'other' && <p>No dejes pasar. {view.person ? 'Su entrada es para la otra fiesta de hoy.' : 'Su entrada es de una fiesta que no controlas.'} No se ha gastado.</p>}
+              {view.result === 'date' && <p>No dejes pasar. {view.party?.past ? 'Su entrada era para una fiesta que ya pasó.' : 'El QR es bueno, pero para otra fecha. No se ha gastado.'}</p>}
               {view.result === 'unknown' && <p>Este QR es falso o ya no vale.</p>}
               {notice && <p><b>{notice}</b></p>}
               <div className="actions">

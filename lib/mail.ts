@@ -16,6 +16,9 @@ export async function sendTicket(to: { name: string; dni: string; email: string;
   const subject = `Tu entrada para ${title}`;
   const rule = 'Entrada personal. Lleva tu DNI: se comprobará en la puerta. El QR solo sirve una vez y solo para esta fecha, no lo compartas.';
 
+  const owner = from.replace(/<.*>/, '').replace(/"/g, '').trim();
+  const privacy = `${owner && !owner.includes('@') ? `${owner} guarda` : 'Guardamos'} tu nombre, DNI, correo y asistencia para gestionar tu entrada, controlar el acceso y llevar el registro de asistentes a las fiestas. Para consultar, corregir o borrar tus datos, responde a este correo.`;
+
   const html = `<!doctype html><html lang="es"><body style="margin:0;background:#121214;font-family:Arial,Helvetica,sans-serif;color:#121214">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#121214"><tr><td align="center" style="padding:24px 12px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:440px;background:#ffffff">
@@ -28,8 +31,9 @@ ${details.map((d) => `<div style="font-size:16px;line-height:1.4;padding-top:8px
 <tr><td align="center" style="padding:4px 24px 22px"><div style="font-size:21px;font-weight:bold">${esc(to.name)}</div><div style="font-size:16px;padding-top:4px">DNI ${esc(to.dni)}</div></td></tr>
 ${ev.message ? `<tr><td style="padding:0 24px 18px;font-size:15px;line-height:1.5">${esc(ev.message).replace(/\n/g, '<br>')}</td></tr>` : ''}
 <tr><td style="padding:16px 24px 24px;border-top:2px dashed #c4c4c8;font-size:14px;line-height:1.5;color:#4c4c52">${rule}</td></tr>
+<tr><td style="padding:0 24px 24px;font-size:12px;line-height:1.5;color:#5f5f66">${esc(privacy)}</td></tr>
 </table></td></tr></table></body></html>`;
-  const text = [title, ...details, '', `${to.name} - DNI ${to.dni}`, '', ev.message, '', 'Tu código QR va adjunto en este correo.', rule].join('\n');
+  const text = [title, ...details, '', `${to.name} - DNI ${to.dni}`, '', ev.message, '', 'Tu código QR va adjunto en este correo.', rule, '', privacy].join('\n');
 
   const images = [
     { filename: 'entrada-qr.png', content: png, cid: 'qr' },

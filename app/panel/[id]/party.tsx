@@ -1,12 +1,14 @@
 'use client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Cover from '@/components/cover';
 import PartySettings from '@/components/party-settings';
 import PickPeople from '@/components/pick-people';
 import Sheet from '@/components/sheet';
+import { Sending, useSender } from '@/components/sender';
 import { api, hour } from '@/lib/client';
 import { ink, when } from '@/lib/dates';
 import type { Party } from '@/lib/events';
+import { can, type Me } from '@/lib/perms';
 
 type Person = {
   id: number; name: string; dni: string; email: string; cancelled: boolean; dniOk: boolean;
@@ -34,7 +36,7 @@ async function readFile(f: File) {
 const status = (p: Person): [string, string] =>
   p.cancelled ? ['Anulada', 'off'] : p.used_at ? ['Dentro', 'in'] : p.send_error ? ['Error', 'err'] : p.sent_at ? ['Enviada', 'sent'] : ['Sin enviar', ''];
 
-export default function PartyPanel({ id }: { id: number }) {
+export default function PartyPanel({ id, me }: { id: number; me: Me }) {
   const [party, setParty] = useState<Party | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
   const [filter, setFilter] = useState<Filter>('all');
@@ -44,10 +46,10 @@ export default function PartyPanel({ id }: { id: number }) {
   const [list, setList] = useState('');
   const [problems, setProblems] = useState<string[]>([]);
   const [msg, setMsg] = useState<Msg>(null);
-  const [progress, setProgress] = useState<{ done: number; total: number; failed: number } | null>(null);
+  const sender = useSender();
+  const { progress } = sender;
   const [from, setFrom] = useState<'list' | 'registry'>('list');
   const [busy, setBusy] = useState(false);
-  const stop = useRef(false);
 
   const load = useCallback(async () => {
     const r = await api<{ people: Person[]; party: Party }>(`/api/attendees?event=${id}`, undefined, 'GET');
@@ -60,13 +62,6 @@ export default function PartyPanel({ id }: { id: number }) {
     const t = setInterval(() => { if (document.visibilityState === 'visible') load().catch(() => {}); }, 15_000);
     return () => clearInterval(t);
   }, [load]);
-
-  useEffect(() => {
-    if (!progress) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [progress]);
 
   async function run(fn: () => Promise<unknown>, ok?: string) {
     setBusy(true);
@@ -103,32 +98,10 @@ export default function PartyPanel({ id }: { id: number }) {
 
   async function sendAll(ids: number[]) {
     if (!confirm(`Se van a enviar ${ids.length} ${ids.length === 1 ? 'entrada' : 'entradas'} por correo. ¿Seguimos?`)) return;
-    stop.current = false;
     setMsg(null);
-    let failed = 0;
-    let streak = 0;
-    let done = 0;
-    let lastError = '';
-    setProgress({ done, total: ids.length, failed });
-    for (const pid of ids) {
-      if (stop.current) break;
-      try {
-        await api('/api/send', { eventId: id, id: pid, onlyPending: true });
-        streak = 0;
-      } catch (e) {
-        failed++;
-        streak++;
-        lastError = (e as Error).message;
-      }
-      setProgress({ done: ++done, total: ids.length, failed });
-      if (streak >= 3) break; // clave mal puesta o límite diario: no insistir
-      await new Promise((r) => setTimeout(r, 400));
-    }
-    setProgress(null);
+    const result = await sender.send(id, ids, true);
     await load().catch(() => {});
-    setMsg(failed
-      ? { text: `${done - failed} enviadas y ${failed} con error${streak >= 3 ? '. Envío detenido' : ''}. Último error: ${lastError}`, bad: true }
-      : { text: `${done} de ${ids.length} entradas enviadas.` });
+    setMsg(result);
   }
 
   const active = people.filter((p) => !p.cancelled);
@@ -146,8 +119,8 @@ export default function PartyPanel({ id }: { id: number }) {
       <header className="bar">
         <a href="/panel">Tus fiestas</a>
         <nav>
-          <button className="link" onClick={() => { setMsg(null); setSheet('settings'); }}>Ajustes</button>
-          <a href="/puerta">Escáner</a>
+          {me.owner && <button className="link" onClick={() => { setMsg(null); setSheet('settings'); }}>Ajustes</button>}
+          {can(me, 'scan') && <a href="/puerta">Escáner</a>}
         </nav>
       </header>
 
@@ -166,16 +139,13 @@ export default function PartyPanel({ id }: { id: number }) {
 
       <div className="acts">
         {progress ? (
-          <>
-            <span role="status">Enviando {progress.done} de {progress.total}{progress.failed ? ` (${progress.failed} con error)` : ''}. No cierres esta página.</span>
-            <button onClick={() => { stop.current = true; }}>Parar</button>
-          </>
+          <Sending sender={sender} />
         ) : (
           <>
-            {pending.length > 0 && party.starts && (
+            {pending.length > 0 && party.starts && !party.past && can(me, 'send') && (
               <button className="main" disabled={busy} onClick={() => sendAll(pending.map((p) => p.id))}>Enviar {pending.length} {pending.length === 1 ? 'entrada' : 'entradas'}</button>
             )}
-            <button className={people.length ? '' : 'main'} onClick={() => { setProblems([]); setMsg(null); setSheet('add'); }}>Añadir personas</button>
+            {can(me, 'edit') && <button className={people.length ? '' : 'main'} onClick={() => { setProblems([]); setMsg(null); setSheet('add'); }}>Añadir personas</button>}
           </>
         )}
       </div>
@@ -210,10 +180,10 @@ export default function PartyPanel({ id }: { id: number }) {
 
       {sheet === 'add' && (
         <Sheet title="Añadir personas" onClose={() => setSheet(null)}>
-          <div className="seg">
+          {me.owner && <div className="seg">
             <button aria-pressed={from === 'list'} onClick={() => setFrom('list')}>Lista nueva</button>
             <button aria-pressed={from === 'registry'} onClick={() => setFrom('registry')}>De tu registro</button>
-          </div>
+          </div>}
           {from === 'registry' && <PickPeople already={new Set(people.map((p) => p.dni))} busy={busy} onAdd={(personIds) => void add({ personIds })} />}
           {from === 'list' && <>
           <p>Pega las columnas desde Excel o sube un CSV: nombre, DNI y correo.</p>
@@ -236,13 +206,13 @@ export default function PartyPanel({ id }: { id: number }) {
         <PartySettings party={party} onClose={() => setSheet(null)} onSaved={() => void run(async () => {}, 'Cambios guardados.')} onDeleted={() => { location.href = '/panel'; }} />
       )}
 
-      {current && <PersonSheet key={current.id} p={current} eventId={id} dated={!!party.starts} busy={busy || !!progress} run={run} note={note} onClose={() => setOpenId(null)} />}
+      {current && <PersonSheet key={current.id} p={current} eventId={id} me={me} dated={!!party.starts && !party.past} busy={busy || !!progress} run={run} note={note} onClose={() => setOpenId(null)} />}
     </main>
   );
 }
 
-function PersonSheet({ p, eventId, dated, busy, run, note, onClose }: {
-  p: Person; eventId: number; dated: boolean; busy: boolean; run: (fn: () => Promise<unknown>, ok?: string) => Promise<boolean>; note: React.ReactNode; onClose: () => void;
+function PersonSheet({ p, me, eventId, dated, busy, run, note, onClose }: {
+  p: Person; me: Me; eventId: number; dated: boolean; busy: boolean; run: (fn: () => Promise<unknown>, ok?: string) => Promise<boolean>; note: React.ReactNode; onClose: () => void;
 }) {
   const [v, setV] = useState({ name: p.name, dni: p.dni, email: p.email });
   const changed = v.name !== p.name || v.dni !== p.dni || v.email !== p.email;
@@ -255,24 +225,24 @@ function PersonSheet({ p, eventId, dated, busy, run, note, onClose }: {
       </p>
       {note}
       <div className="row">
-        {!p.cancelled && dated && (
+        {!p.cancelled && dated && can(me, 'send') && (
           <button className="main" disabled={busy} onClick={() => (!p.sent_at || confirm(`Se enviará un QR nuevo a ${p.email} y el anterior dejará de valer. ¿Seguimos?`)) && run(() => api('/api/send', { eventId, id: p.id }), `Enviada a ${p.email}.`)}>
             {p.sent_at ? 'Reenviar con QR nuevo' : 'Enviar entrada'}
           </button>
         )}
-        {p.used_at && <button disabled={busy} onClick={() => confirm(`¿Dejar la entrada de ${p.name} sin usar? Podrá volver a entrar con su QR.`) && act('undo', 'Entrada sin usar otra vez.')}>Deshacer entrada</button>}
-        {p.cancelled ? <button disabled={busy} onClick={() => act('restore', 'Entrada activa.')}>Reactivar</button> : <button disabled={busy} onClick={() => act('cancel', 'Entrada anulada.')}>Anular</button>}
+        {p.used_at && me.owner && <button disabled={busy} onClick={() => confirm(`¿Dejar la entrada de ${p.name} sin usar? Podrá volver a entrar con su QR.`) && act('undo', 'Entrada sin usar otra vez.')}>Deshacer entrada</button>}
+        {can(me, 'edit') && (p.cancelled ? <button disabled={busy} onClick={() => act('restore', 'Entrada activa.')}>Reactivar</button> : <button disabled={busy} onClick={() => act('cancel', 'Entrada anulada.')}>Anular</button>)}
       </div>
-      <form className="part" onSubmit={(e) => { e.preventDefault(); void run(() => api('/api/attendees', { action: 'edit', id: p.id, ...v }, 'PATCH'), 'Cambios guardados.'); }}>
+      {can(me, 'edit') ? <form className="part" onSubmit={(e) => { e.preventDefault(); void run(() => api('/api/attendees', { action: 'edit', id: p.id, ...v }, 'PATCH'), 'Cambios guardados.'); }}>
         <label>Nombre<input value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} required /></label>
         <label>DNI<input value={v.dni} onChange={(e) => setV({ ...v, dni: e.target.value })} required /></label>
         <label>Correo<input type="email" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} required /></label>
         {v.email !== p.email && <p className="hint">Al cambiar el correo, el QR anterior deja de valer y tendrás que enviar el nuevo.</p>}
         <button disabled={busy || !changed}>Guardar cambios</button>
-      </form>
-      <div className="part danger">
+      </form> : <p>DNI {p.dni}{p.email && <><br />{p.email}</>}</p>}
+      {me.owner && <div className="part danger">
         <button className="link bad" disabled={busy} onClick={async () => { if (confirm(`¿Quitar a ${p.name} de esta fiesta? Su QR dejará de valer. Seguirá en tu registro.`) && (await run(() => api('/api/attendees', { id: p.id }, 'DELETE'), 'Persona quitada de la fiesta.'))) onClose(); }}>Quitar de esta fiesta</button>
-      </div>
+      </div>}
     </Sheet>
   );
 }

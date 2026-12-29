@@ -34,7 +34,9 @@ export async function movePerson(attendeeId: number) {
   );
 }
 
-export type Known = { id: number; name: string; dni: string; email: string; created_at: string; parties: number; entered: number; last: string | null };
+export type Known = { id: number; name: string; dni: string; email: string; created_at: string; parties: number; entered: number; last: string | null; tickets: Ticket[] };
+/** Entrada de una persona en una fiesta que sigue existiendo. */
+export type Ticket = { id: number; event: number; sent: boolean; error: string | null; used: string | null; cancelled: boolean };
 export type Visit = { party: string; starts: string | null; entered_at: string | null; deleted: boolean };
 
 const VISITS = `
@@ -46,7 +48,9 @@ const VISITS = `
 export const listPeople = async () =>
   (await q<Known>(
     `SELECT p.id, p.name, p.dni, p.email, p.created_at, count(v.person_id)::int AS parties, count(v.entered_at)::int AS entered,
-       (array_agg(v.party ORDER BY v.starts_at DESC NULLS LAST) FILTER (WHERE v.party IS NOT NULL))[1] AS last
+       (array_agg(v.party ORDER BY v.starts_at DESC NULLS LAST) FILTER (WHERE v.party IS NOT NULL))[1] AS last,
+       COALESCE((SELECT json_agg(json_build_object('id', a.id, 'event', a.event_id, 'sent', a.sent_at IS NOT NULL, 'error', a.send_error,
+         'used', a.used_at, 'cancelled', a.cancelled)) FROM attendees a WHERE a.person_id = p.id), '[]') AS tickets
      FROM people p LEFT JOIN (${VISITS}) v ON v.person_id = p.id GROUP BY p.id ORDER BY p.name, p.id`,
   )).rows;
 
@@ -56,3 +60,24 @@ export const visitsOf = async (id: number) =>
      FROM (${VISITS}) v WHERE person_id = $1 ORDER BY starts_at DESC NULLS LAST`,
     [id],
   )).rows;
+
+/**
+ * Cambia los datos de una persona en el registro y en todas sus fiestas, en una sola operación.
+ * Si cambia el correo, sus QR sin usar de fiestas que no han pasado se renuevan: el antiguo pudo llegarle a otro.
+ */
+export async function updatePerson(id: number, name: string, dni: string, email: string, newToken: () => string) {
+  const ids = (await q<{ id: number }>('SELECT id FROM attendees WHERE person_id = $1', [id])).rows.map((r) => r.id);
+  await q(
+    `WITH person AS (UPDATE people SET name = $2, dni = $3, email = $4 WHERE id = $1),
+       fresh AS (
+         SELECT a.id, x.token, (a.email <> $4 AND a.used_at IS NULL AND COALESCE(e.ends_at > now(), TRUE)) AS renew
+         FROM unnest($5::int[], $6::text[]) AS x(id, token) JOIN attendees a ON a.id = x.id JOIN events e ON e.id = a.event_id
+       )
+     UPDATE attendees a SET name = $2, dni = $3, email = $4,
+       token      = CASE WHEN f.renew THEN f.token ELSE a.token END,
+       sent_at    = CASE WHEN f.renew THEN NULL ELSE a.sent_at END,
+       send_error = CASE WHEN f.renew THEN NULL ELSE a.send_error END
+     FROM fresh f WHERE a.id = f.id AND a.person_id = $1`,
+    [id, name, dni, email, ids, ids.map(newToken)],
+  );
+}

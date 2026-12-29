@@ -1,55 +1,78 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { cookies } from 'next/headers';
+import { q } from './db';
+import type { Me, Perm } from './perms';
 
-export type Role = 'admin' | 'door';
-export type Session = { role: Role; door: string; exp: number };
+/** admin: el superusuario, con ADMIN_PASSWORD. user: un acceso creado por él desde el panel. */
+type Cookie = { role: 'admin' | 'user'; id?: number; v?: number; exp: number };
+/** events: fiestas que puede ver, o null si son todas. */
+export type Access = Me & { id: number | null; events: number[] | null };
 
 const COOKIE = 'sesion';
-const HOURS: Record<Role, number> = { admin: 72, door: 18 };
+const DAYS = { admin: 3, user: 7 };
 
-function env(name: string, min = 1) {
+function env(name: string, min: number) {
   const v = process.env[name] ?? '';
-  if (v.length < min) throw new Error(`Falta la variable ${name}${min > 1 ? ` (mínimo ${min} caracteres)` : ''}`);
+  if (v.length < min) throw new Error(`Falta la variable ${name} (mínimo ${min} caracteres)`);
   return v;
 }
-const passwordFor = (role: Role) => (role === 'admin' ? env('ADMIN_PASSWORD', 8) : env('DOOR_PIN', 6));
-
-// La clave incluye la contraseña del rol: si la cambias, se cierran sus sesiones.
-function sign(body: string, role: Role) {
-  return createHmac('sha256', `${env('SESSION_SECRET', 32)}|${passwordFor(role)}`).update(body).digest('base64url');
-}
+const secret = () => env('SESSION_SECRET', 32);
+// La clave de firma del superusuario incluye su contraseña: si la cambia, se cierran sus sesiones.
+const sign = (body: string, role: Cookie['role']) =>
+  createHmac('sha256', `${secret()}|${role === 'admin' ? env('ADMIN_PASSWORD', 8) : 'user'}`).update(body).digest('base64url');
 function same(a: string, b: string) {
   const h = (s: string) => createHash('sha256').update(s).digest();
   return timingSafeEqual(h(a), h(b));
 }
 
-export const checkPassword = (role: Role, password: string) => same(password, passwordFor(role));
+export const checkOwner = (password: string) => same(password, env('ADMIN_PASSWORD', 8));
+/** Las claves de acceso no se guardan: solo su huella. */
+export const hashKey = (key: string) => createHmac('sha256', `${secret()}|key`).update(key.toUpperCase().replace(/[^A-Z0-9]/g, '')).digest('hex');
 
-export async function openSession(role: Role, door: string) {
-  const s: Session = { role, door, exp: Date.now() + HOURS[role] * 3600_000 };
-  const body = Buffer.from(JSON.stringify(s)).toString('base64url');
-  (await cookies()).set(COOKIE, `${body}.${sign(body, role)}`, {
+async function save(c: Omit<Cookie, 'exp'>) {
+  const body = Buffer.from(JSON.stringify({ ...c, exp: Date.now() + DAYS[c.role] * 864e5 })).toString('base64url');
+  (await cookies()).set(COOKIE, `${body}.${sign(body, c.role)}`, {
     httpOnly: true,
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production' && !process.env.INSECURE_COOKIE,
     path: '/',
-    maxAge: HOURS[role] * 3600,
+    maxAge: DAYS[c.role] * 86400,
   });
+}
+export const openOwner = () => save({ role: 'admin' });
+export async function openWithKey(key: string) {
+  const { rows } = await q<{ id: number; key_v: number }>('SELECT id, key_v FROM accesses WHERE key_hash = $1 AND active', [hashKey(key)]);
+  if (!rows[0]) return false;
+  await save({ role: 'user', id: rows[0].id, v: rows[0].key_v });
+  return true;
 }
 export async function closeSession() {
   (await cookies()).delete(COOKIE);
 }
 
-/** Devuelve la sesión si es válida. El administrador también puede usar la puerta. */
-export async function getSession(need: Role): Promise<Session | null> {
+/** Quién ha entrado. Los accesos se consultan cada vez: si le quitas un permiso, lo pierde al momento. */
+export async function getAccess(): Promise<Access | null> {
   const [body, mac] = ((await cookies()).get(COOKIE)?.value ?? '').split('.');
   if (!body || !mac) return null;
+  let c: Cookie;
   try {
-    const s = JSON.parse(Buffer.from(body, 'base64url').toString()) as Session;
-    if (s.role !== 'admin' && s.role !== 'door') return null;
-    if (!same(mac, sign(body, s.role)) || s.exp < Date.now()) return null;
-    return need === 'admin' && s.role !== 'admin' ? null : s;
+    c = JSON.parse(Buffer.from(body, 'base64url').toString());
+    if ((c.role !== 'admin' && c.role !== 'user') || !same(mac, sign(body, c.role)) || !(c.exp > Date.now())) return null;
   } catch {
     return null;
   }
+  if (c.role === 'admin') return { owner: true, id: null, name: 'Organización', perms: [], events: null };
+  const { rows } = await q<{ id: number; name: string; perms: Perm[]; events: number[] | null; stale: boolean }>(
+    `SELECT id, name, perms, events, COALESCE(last_seen < now() - interval '1 minute', TRUE) AS stale
+     FROM accesses WHERE id = $1 AND key_v = $2 AND active`,
+    [c.id, c.v],
+  );
+  const a = rows[0];
+  if (!a) return null;
+  if (a.stale) await q('UPDATE accesses SET last_seen = now() WHERE id = $1', [a.id]);
+  return { owner: false, id: a.id, name: a.name, perms: a.perms, events: a.events };
 }
+export const sees = (a: Access, eventId: number) => a.events === null || a.events.includes(eventId);
+export const toMe = (a: Access): Me => ({ owner: a.owner, name: a.name, perms: a.perms });
+/** A dónde va cada uno al entrar. */
+export const homeOf = (a: Access) => (a.owner || (!a.perms.includes('scan') && a.perms.includes('view')) ? '/panel' : '/puerta');

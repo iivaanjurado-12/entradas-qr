@@ -90,10 +90,26 @@ INSERT INTO people (dni, name, email, created_at)
 UPDATE attendees a SET person_id = p.id FROM people p WHERE p.dni = a.dni AND a.person_id IS NULL;
 `;
 
+// Versión 4: accesos con permisos. perms: ver lib/perms.ts. events: NULL si puede con todas las fiestas.
+const V4 = `
+CREATE TABLE IF NOT EXISTS accesses (
+  id          SERIAL PRIMARY KEY,
+  name        TEXT NOT NULL,
+  perms       TEXT[] NOT NULL,
+  events      INTEGER[],
+  key_hash    TEXT NOT NULL UNIQUE,
+  key_v       INTEGER NOT NULL DEFAULT 1,
+  active      BOOLEAN NOT NULL DEFAULT TRUE,
+  last_seen   TIMESTAMPTZ,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE scans ADD COLUMN IF NOT EXISTS access_id INTEGER REFERENCES accesses(id) ON DELETE SET NULL;
+`;
+
 /** Crea o actualiza las tablas. Todo va en una transacción: o se aplica entero o nada. */
 async function migrate(pool: Pool) {
-  const { rows } = await pool.query(`SELECT to_regclass('people') IS NOT NULL AS done`);
-  if (!rows[0].done) await pool.query(V1 + V2 + V3);
+  const { rows } = await pool.query(`SELECT to_regclass('accesses') IS NOT NULL AS done`);
+  if (!rows[0].done) await pool.query(V1 + V2 + V3 + V4);
 }
 
 const g = globalThis as unknown as { pool?: Pool; ready?: Promise<unknown> };

@@ -1,4 +1,5 @@
 import { route, UserError } from '@/lib/api';
+import { sees } from '@/lib/auth';
 import { q, type Attendee } from '@/lib/db';
 import { getParty } from '@/lib/events';
 import { sendTicket } from '@/lib/mail';
@@ -6,12 +7,14 @@ import { isEmail, newToken } from '@/lib/people';
 
 export const maxDuration = 60;
 
-export const POST = route<{ eventId: number; id?: number; test?: string; onlyPending?: boolean }>('admin', async (b) => {
+export const POST = route<{ eventId: number; id?: number; test?: string; onlyPending?: boolean }>('send', async (b, who) => {
   const ev = await getParty(Number(b.eventId));
-  if (!ev) throw new UserError('Esa fiesta ya no existe', 404);
+  if (!ev || !sees(who, ev.id)) throw new UserError('Esa fiesta ya no existe', 404);
+  if (ev.past && !b.test) throw new UserError('Esa fiesta ya ha pasado');
   if (!ev.starts) throw new UserError('Pon antes la fecha de la fiesta en Ajustes');
   const poster = ev.has_poster ? (await q<{ poster: Buffer }>('SELECT poster FROM events WHERE id = $1', [ev.id])).rows[0].poster : null;
   if (b.test) {
+    if (!who.owner) throw new UserError('No tienes permiso para esto', 403);
     if (!isEmail(b.test)) throw new UserError('Correo no válido');
     try {
       await sendTicket({ name: 'Persona de Prueba', dni: '00000000T', email: b.test, token: 'ESTEQRESDEPRUEBANOESVALIDO' }, ev, poster);

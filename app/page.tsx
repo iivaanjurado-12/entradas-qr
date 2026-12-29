@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
-import { getSession } from '@/lib/auth';
+import { getAccess, homeOf } from '@/lib/auth';
 
 export default async function Home() {
-  redirect((await getSession('admin')) ? '/panel' : '/puerta');
+  const who = await getAccess();
+  redirect(who ? homeOf(who) : '/login');
 }

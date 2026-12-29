@@ -1,13 +1,28 @@
-import { route } from '@/lib/api';
+import { route, UserError } from '@/lib/api';
 import { q } from '@/lib/db';
-import { listPeople, visitsOf } from '@/lib/registry';
+import { listParties } from '@/lib/events';
+import { cleanDni, isEmail, newToken } from '@/lib/people';
+import { listPeople, updatePerson, visitsOf } from '@/lib/registry';
 
-export const GET = route('admin', async (_b, _s, req) => {
+export const GET = route('owner', async (_b, _s, req) => {
   const id = new URL(req.url).searchParams.get('id');
-  return id ? { visits: await visitsOf(Number(id) || 0) } : { people: await listPeople() };
+  return id ? { visits: await visitsOf(Number(id) || 0) } : { people: await listPeople(), parties: await listParties() };
+});
+
+export const PATCH = route<{ id: number; name: string; dni: string; email: string }>('owner', async (b) => {
+  const name = String(b.name ?? '').trim().replace(/\s+/g, ' ');
+  const dni = cleanDni(String(b.dni ?? ''));
+  const email = String(b.email ?? '').trim().toLowerCase();
+  if (!name || dni.length < 5 || !isEmail(email)) throw new UserError('Revisa nombre, DNI y correo');
+  try {
+    await updatePerson(Number(b.id), name, dni, email, newToken);
+  } catch (e) {
+    if ((e as { code?: string }).code === '23505') throw new UserError('Ya hay otra persona con ese DNI');
+    throw e;
+  }
 });
 
 /** Borra a la persona de todas partes: registro, historial y fiestas. Sus QR dejan de valer. */
-export const DELETE = route<{ id: number }>('admin', async (b) => {
+export const DELETE = route<{ id: number }>('owner', async (b) => {
   await q('DELETE FROM people WHERE id = $1', [Number(b.id)]);
 });

@@ -2,8 +2,8 @@
 
 Creas tus fiestas con cartel, fecha y lista (nombre, DNI y correo). Cada persona recibe su QR y en la puerta se escanea con el móvil. Cada QR vale una sola vez y solo para su fiesta.
 
-- `/panel`: tus fiestas, su gente, el envío de entradas y quién ha entrado. Entra con `ADMIN_PASSWORD`.
-- `/puerta`: escáner. Entra con `DOOR_PIN`.
+- `/panel`: tus fiestas, su gente, el envío de entradas y quién ha entrado. Tú entras con `ADMIN_PASSWORD`, como superusuario.
+- `/puerta`: escáner. Entra con el enlace personal que creas en **Accesos**, o con tu contraseña.
 
 ## Probarla en tu ordenador, sin configurar nada
 
@@ -14,9 +14,9 @@ npm install
 npm run demo
 ```
 
-Abre http://localhost:3000. PIN de puerta: `123456`. Contraseña del panel: `demo1234`.
+Abre http://localhost:3000. Contraseña: `demo1234`.
 
-Escanea `demo-qr.png` con la webcam, por ejemplo abriéndolo en el móvil. La primera vez sale verde y la segunda, roja. `demo-qr-otra-fiesta.png` es de otra fecha y sale "Otra fiesta". Los correos no se envían: se guardan en `demo-correos/`. Al cerrar la demo se borra su base de datos.
+Escanea `demo-qr.png` con la webcam, por ejemplo abriéndolo en el móvil. La primera vez sale verde y la segunda, roja. `demo-qr-otra-fiesta.png` es de otra fecha y sale "No es hoy". Los correos no se envían: se guardan en `demo-correos/`. Al cerrar la demo se borra su base de datos.
 
 ## Desplegar
 
@@ -28,7 +28,6 @@ Escanea `demo-qr.png` con la webcam, por ejemplo abriéndolo en el móvil. La pr
 | Variable | Valor |
 |---|---|
 | `ADMIN_PASSWORD` | Contraseña del panel, 8 caracteres o más |
-| `DOOR_PIN` | PIN de puerta, 6 caracteres o más |
 | `SESSION_SECRET` | Texto aleatorio de 32 caracteres o más (`openssl rand -hex 32`) |
 | `MAIL_FROM` | `Nombre <entradas@tudominio.es>` |
 
@@ -39,7 +38,7 @@ Escanea `demo-qr.png` con la webcam, por ejemplo abriéndolo en el móvil. La pr
 
 ## Cuándo vale un QR
 
-El escáner solo abre las fiestas de ese momento: desde 6 horas antes de empezar hasta la hora de fin, en hora española. Si acaba después de medianoche, sigue contando como la misma fiesta. Si hay dos a la vez, el portero elige la suya. Un QR de otra fiesta sale en rojo con su nombre y fecha, y no se gasta.
+El escáner está siempre abierto y cada QR dice de qué fiesta es. Solo da paso si esa fiesta es la de ahora: desde 6 horas antes de empezar hasta la hora de fin, en hora española. Si acaba después de medianoche, sigue contando como la misma. Si es de otra fecha sale **NO ES HOY**, no deja pasar y no se gasta. Con varias fiestas a la vez se puede limitar la puerta a una.
 
 ## Antes del evento
 
@@ -49,9 +48,13 @@ El escáner solo abre las fiestas de ese momento: desde 6 horas antes de empezar
 4. No cambies la fecha de la fiesta real para probar.
 5. Comprueba la cobertura de datos en la puerta. Sin internet no se puede validar.
 
+## Accesos
+
+En **Accesos** creas un enlace personal para cada persona, con sus permisos y las fiestas que puede ver. Se cambian o se quitan al momento, aunque ya haya entrado. El enlace solo se muestra al crearlo: si se pierde, genera uno nuevo y el anterior deja de valer. Crear y borrar fiestas, el registro, los CSV y los accesos son siempre solo tuyos.
+
 ## Registro de personas
 
-Todo el que entra en una lista queda en **Personas**, con las fiestas en las que ha estado y si entró. Se conserva aunque borres la fiesta. Para una fiesta nueva, en **Añadir personas > De tu registro** eliges a quién añadir. Si alguien pide que borres sus datos, **Borrar del registro y de todas las fiestas** lo elimina de todas partes.
+Todo el que entra en una lista queda en **Personas**, con las fiestas en las que ha estado y si entró. Se conserva aunque borres la fiesta. Desde ahí se corrigen sus datos, se añaden a fiestas y se les envía o reenvía la entrada, de una en una o en grupo, con filtros por fiesta y por estado del correo. Para una fiesta nueva, en **Añadir personas > De tu registro** eliges a quién añadir. Si alguien pide que borres sus datos, **Borrar del registro y de todas las fiestas** lo elimina de todas partes.
 
 ## Reenviar una entrada
 

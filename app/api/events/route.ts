@@ -6,10 +6,10 @@ import { syncPeople } from '@/lib/registry';
 type Body = { id?: number; name?: string; date?: string; from?: string; to?: string; place?: string; message?: string; color?: string; poster?: string | null };
 const t = (s: unknown, n: number) => String(s ?? '').trim().slice(0, n);
 
-export const GET = route('admin', async () => ({ parties: await listParties() }));
+export const GET = route('owner', async () => ({ parties: await listParties() }));
 
 /** Crea una fiesta o, si llega el id, la modifica. poster: imagen nueva, null para quitarla, sin definir para dejarla. */
-export const POST = route<Body>('admin', async (b) => {
+export const POST = route<Body>('owner', async (b) => {
   const name = t(b.name, 120);
   if (!name) throw new UserError('Ponle un nombre a la fiesta');
   if (!/^20\d\d-\d\d-\d\d$/.test(b.date ?? '') || !/^\d\d:\d\d$/.test(b.from ?? '') || !/^\d\d:\d\d$/.test(b.to ?? '')) {
@@ -44,7 +44,7 @@ export const POST = route<Body>('admin', async (b) => {
 });
 
 /** reset: deja las entradas de la fiesta sin usar. delete: borra la fiesta, pero su gente y su asistencia quedan en el registro. */
-export const DELETE = route<{ id: number; mode: string; confirm: string }>('admin', async (b) => {
+export const DELETE = route<{ id: number; mode: string; confirm: string }>('owner', async (b) => {
   if (b.confirm !== 'BORRAR') throw new UserError('Escribe BORRAR para confirmar');
   const id = Number(b.id);
   if (b.mode === 'reset') {

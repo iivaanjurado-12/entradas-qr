@@ -18,7 +18,6 @@ const app = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'dev', '
     DEMO: '1',
     DATABASE_URL: `postgres://postgres:postgres@127.0.0.1:${DB_PORT}/postgres?sslmode=disable`,
     ADMIN_PASSWORD: 'demo1234',
-    DOOR_PIN: '123456',
     SESSION_SECRET: 'solo-para-la-demo-solo-para-la-demo',
     MAIL_FROM: 'Demo <demo@ejemplo.es>',
   },
@@ -30,7 +29,7 @@ process.on('SIGTERM', close);
 
 // La primera petición hace que la app cree las tablas.
 for (let i = 0; ; i++) {
-  const r = await fetch(`${url}/api/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"role":"door","password":"123456"}' }).catch(() => null);
+  const r = await fetch(`${url}/api/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"password":"demo1234"}' }).catch(() => null);
   if (r?.ok) break;
   if (i > 60) { console.error('La app no ha arrancado.'); await close(); }
   await new Promise((ok) => setTimeout(ok, 1000));
@@ -46,8 +45,10 @@ await db.query(person, [later, 'DEMOQRDEOTRAFIESTADISTINTA']);
 console.log(`
 Demo lista: ${url}
 
-  Puerta  ${url}/puerta   PIN 123456
-  Panel   ${url}/panel    contraseña demo1234
+  Puerta  ${url}/puerta
+  Panel   ${url}/panel
+
+Contraseña: demo1234
 
 Escanea demo-qr.png con la webcam (válido) y demo-qr-otra-fiesta.png (no es de hoy). Para cerrar: Ctrl + C
 `);

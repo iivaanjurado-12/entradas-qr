@@ -2,44 +2,39 @@
 import { useState } from 'react';
 import { api } from '@/lib/client';
 
-export default function LoginForm({ initial }: { initial: 'admin' | 'door' }) {
-  const [role, setRole] = useState(initial);
+export default function LoginForm({ initial }: { initial: 'owner' | 'key' }) {
+  const [mode, setMode] = useState(initial);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const owner = mode === 'owner';
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const f = new FormData(e.currentTarget);
+    const value = String(new FormData(e.currentTarget).get('value'));
     setBusy(true);
     setError('');
     try {
-      await api('/api/login', { role, password: f.get('password'), door: f.get('door') });
-      location.href = role === 'admin' ? '/panel' : '/puerta';
+      await api('/api/login', owner ? { password: value } : { key: value });
+      location.href = '/';
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);
     }
   }
-  const door = role === 'door';
   return (
     <main className="login">
-      <h1 className="display">{door ? 'Control de puerta' : 'Tus fiestas'}</h1>
+      <h1 className="display">{owner ? 'Tus fiestas' : 'Tu acceso'}</h1>
       <form onSubmit={submit}>
-        {door && (
-          <label>
-            Nombre de la puerta
-            <input name="door" placeholder="Puerta 1" maxLength={30} autoComplete="off" />
-          </label>
-        )}
         <label>
-          {door ? 'PIN' : 'Contraseña'}
-          <input key={role} name="password" type="password" required autoComplete={door ? 'off' : 'current-password'} />
+          {owner ? 'Contraseña' : 'Clave'}
+          <input key={mode} name="value" type={owner ? 'password' : 'text'} required autoCapitalize="characters" autoComplete={owner ? 'current-password' : 'off'} spellCheck={false} />
         </label>
+        {!owner && <p className="hint">Es la que va en el enlace que te ha pasado la organización.</p>}
         {error && <p className="error" role="alert">{error}</p>}
         <button className="main" disabled={busy}>{busy ? 'Entrando…' : 'Entrar'}</button>
       </form>
-      <button className="link" onClick={() => { setRole(door ? 'admin' : 'door'); setError(''); }}>
-        {door ? 'Entrar al panel' : 'Ir al control de puerta'}
+      <button className="link" onClick={() => { setMode(owner ? 'key' : 'owner'); setError(''); }}>
+        {owner ? 'Tengo una clave de acceso' : 'Soy el organizador'}
       </button>
     </main>
   );

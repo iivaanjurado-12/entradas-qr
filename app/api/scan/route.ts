@@ -1,19 +1,24 @@
 import { route, UserError } from '@/lib/api';
+import { sees, type Access } from '@/lib/auth';
 import { q, type Attendee } from '@/lib/db';
 import { getParty, OPEN } from '@/lib/events';
+import { can, maskDni } from '@/lib/perms';
 
-type Body = { eventId: number; token?: string; id?: number; scanId: string; reject?: boolean };
+/** eventId solo llega si hay varias fiestas a la vez y el portero ha elegido controlar una. */
+type Body = { eventId?: number | null; token?: string; id?: number; scanId: string; reject?: boolean };
 
-const view = (a: Attendee) => ({ id: a.id, name: a.name, dni: a.dni, usedAt: a.used_at, usedDoor: a.used_door });
-const log = (a: Attendee | undefined, eventId: number, result: string, door: string) =>
-  q('INSERT INTO scans (attendee_id, event_id, result, door) SELECT $1, id, $3, $4 FROM events WHERE id = $2', [a?.id ?? null, eventId, result, door]);
-const inside = async (eventId: number) =>
-  (await q<{ n: number }>('SELECT count(*)::int AS n FROM attendees WHERE event_id = $1 AND used_at IS NOT NULL', [eventId])).rows[0].n;
+const view = (a: Attendee, who: Access) => ({ id: a.id, name: a.name, dni: can(who, 'dni') ? a.dni : maskDni(a.dni), usedAt: a.used_at, usedDoor: a.used_door });
+const log = (a: Attendee | undefined, result: string, who: Access) =>
+  q('INSERT INTO scans (attendee_id, event_id, result, door, access_id) VALUES ($1, $2, $3, $4, $5)', [a?.id ?? null, a?.event_id ?? null, result, who.name, who.id]);
+const partyOf = async (a: Attendee) => {
+  const p = await getParty(a.event_id);
+  return p && { name: p.name, starts: p.starts, ends: p.ends, color: p.color, past: p.past, open: p.open };
+};
 
-export const POST = route<Body>('door', async (b, s) => {
+export const POST = route<Body>('scan', async (b, who) => {
   const scanId = String(b.scanId ?? '');
-  const eventId = Number(b.eventId);
-  if (scanId.length < 16 || scanId.length > 64 || !Number.isInteger(eventId)) throw new UserError('Petición incorrecta');
+  const only = b.eventId == null ? null : Number(b.eventId);
+  if (scanId.length < 16 || scanId.length > 64 || (only !== null && !Number.isInteger(only))) throw new UserError('Petición incorrecta');
 
   // El DNI no coincide: se devuelve la entrada a su dueño. Solo puede quien acaba de escanearla.
   if (b.reject) {
@@ -21,40 +26,44 @@ export const POST = route<Body>('door', async (b, s) => {
       'UPDATE attendees SET used_at = NULL, used_door = NULL, used_scan = NULL WHERE id = $1 AND used_scan = $2 RETURNING *',
       [Number(b.id), scanId],
     );
-    if (r.rows[0]) await log(r.rows[0], eventId, 'rejected', s.door);
-    return { ok: true, inside: await inside(eventId) };
+    if (r.rows[0]) await log(r.rows[0], 'rejected', who);
+    return { ok: true };
   }
 
   const byToken = typeof b.token === 'string';
+  if (!byToken && !can(who, 'search')) throw new UserError('No tienes permiso para dar paso sin QR', 403);
   const key = byToken ? b.token!.trim().toUpperCase().slice(0, 200) : Number(b.id);
   const where = byToken ? 'a.token = $1' : 'a.id = $1';
 
   // Comprobar y marcar es UNA sola operación. Si dos móviles escanean el mismo QR
   // a la vez, Postgres bloquea la fila y solo uno de los dos recibe el "válido".
-  // Además la entrada tiene que ser de esta fiesta y la fiesta estar en fecha.
+  // Además la fiesta de esa entrada tiene que estar en fecha: si no, ni pasa ni se gasta.
   const hit = await q<Attendee>(
     `UPDATE attendees a SET used_at = now(), used_door = $2, used_scan = $3 FROM events e
-     WHERE ${where} AND a.event_id = $4 AND e.id = a.event_id AND ${OPEN}
+     WHERE ${where} AND e.id = a.event_id AND ${OPEN} AND ($4::int IS NULL OR a.event_id = $4)
+       AND ($5::int[] IS NULL OR a.event_id = ANY($5))
        AND a.used_at IS NULL AND NOT a.cancelled RETURNING a.*`,
-    [key, s.door, scanId, eventId],
+    [key, who.name, scanId, only, who.events],
   );
   if (hit.rows[0]) {
-    await log(hit.rows[0], eventId, 'valid', s.door);
-    return { result: 'valid', person: view(hit.rows[0]), inside: await inside(eventId) };
+    await log(hit.rows[0], 'valid', who);
+    return { result: 'valid', person: view(hit.rows[0], who), party: await partyOf(hit.rows[0]) };
   }
 
   const a = (await q<Attendee>(`SELECT * FROM attendees a WHERE ${where}`, [key])).rows[0];
-  // Mismo escaneo repetido porque se cortó la conexión: sigue siendo válido.
-  if (a && a.event_id === eventId && a.used_at && a.used_scan === scanId) {
-    return { result: 'valid', person: view(a), inside: await inside(eventId) };
+  if (!a) {
+    await log(undefined, 'unknown', who);
+    return { result: 'unknown', person: null, party: null };
   }
-  const party = a && (await getParty(a.event_id));
-  const result = !a ? 'unknown' : a.event_id !== eventId ? 'other' : a.cancelled ? 'cancelled' : a.used_at ? 'used' : 'closed';
-  await log(a, eventId, result, s.door);
-  return {
-    result,
-    person: a ? view(a) : null,
-    party: party ? { name: party.name, starts: party.starts, ends: party.ends } : null,
-    inside: await inside(eventId),
-  };
+  // Fiesta que este acceso no puede ver: no se le enseñan los datos de la persona.
+  if (!sees(who, a.event_id)) {
+    await log(a, 'other', who);
+    return { result: 'other', person: null, party: null };
+  }
+  const party = await partyOf(a);
+  // Mismo escaneo repetido porque se cortó la conexión: sigue siendo válido.
+  if (a.used_at && a.used_scan === scanId) return { result: 'valid', person: view(a, who), party };
+  const result = !party?.open ? 'date' : only !== null && a.event_id !== only ? 'other' : a.cancelled ? 'cancelled' : 'used';
+  await log(a, result, who);
+  return { result, person: view(a, who), party };
 });

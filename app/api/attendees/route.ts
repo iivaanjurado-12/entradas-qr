@@ -1,24 +1,32 @@
 import { route, UserError } from '@/lib/api';
+import { sees } from '@/lib/auth';
 import { cleanDni, dniOk, isEmail, newToken, parsePeople } from '@/lib/people';
 import { getParty } from '@/lib/events';
+import { can, maskDni } from '@/lib/perms';
 import { q, type Attendee } from '@/lib/db';
 import { movePerson, syncPeople } from '@/lib/registry';
 
-export const GET = route('admin', async (_b, _s, req) => {
+export const GET = route('view', async (_b, who, req) => {
   const party = await getParty(Number(new URL(req.url).searchParams.get('event')));
-  if (!party) throw new UserError('Esa fiesta ya no existe', 404);
+  if (!party || !sees(who, party.id)) throw new UserError('Esa fiesta ya no existe', 404);
   // El código del QR no sale nunca al navegador.
   const { rows } = await q<Attendee>(
     'SELECT id, name, dni, email, cancelled, sent_at, send_error, used_at, used_door FROM attendees WHERE event_id = $1 ORDER BY name, id',
     [party.id],
   );
-  return { people: rows.map((a) => ({ ...a, dniOk: dniOk(a.dni) })), party };
+  return { people: rows.map((a) => ({
+    ...a,
+    dniOk: dniOk(a.dni),
+    dni: can(who, 'dni') ? a.dni : maskDni(a.dni),
+    email: can(who, 'edit') || can(who, 'send') ? a.email : '',
+  })), party };
 });
 
-export const POST = route<{ eventId: number; text?: string; personIds?: number[] }>('admin', async (b) => {
+export const POST = route<{ eventId: number; text?: string; personIds?: number[] }>('edit', async (b, who) => {
   const party = await getParty(Number(b.eventId));
-  if (!party) throw new UserError('Esa fiesta ya no existe', 404);
+  if (!party || !sees(who, party.id)) throw new UserError('Esa fiesta ya no existe', 404);
   if (Array.isArray(b.personIds)) {
+    if (!who.owner) throw new UserError('No tienes permiso para esto', 403);
     const ids = b.personIds.map(Number).filter(Number.isInteger).slice(0, 5000);
     const { rowCount } = await q(
       `INSERT INTO attendees (event_id, person_id, name, dni, email, token)
@@ -56,8 +64,11 @@ export const POST = route<{ eventId: number; text?: string; personIds?: number[]
   return { added, problems };
 });
 
-export const PATCH = route<{ id: number; action: string; name?: string; dni?: string; email?: string }>('admin', async (b) => {
+export const PATCH = route<{ id: number; action: string; name?: string; dni?: string; email?: string }>('edit', async (b, who) => {
   const id = Number(b.id);
+  const row = (await q<{ event_id: number }>('SELECT event_id FROM attendees WHERE id = $1', [id])).rows[0];
+  if (!row || !sees(who, row.event_id)) throw new UserError('Esa persona ya no está en la lista', 404);
+  if (b.action === 'undo' && !who.owner) throw new UserError('Solo la organización puede deshacer una entrada', 403);
   if (b.action === 'undo') await q('UPDATE attendees SET used_at = NULL, used_door = NULL, used_scan = NULL WHERE id = $1', [id]);
   else if (b.action === 'cancel') await q('UPDATE attendees SET cancelled = TRUE WHERE id = $1', [id]);
   else if (b.action === 'restore') await q('UPDATE attendees SET cancelled = FALSE WHERE id = $1', [id]);
@@ -84,6 +95,6 @@ export const PATCH = route<{ id: number; action: string; name?: string; dni?: st
   } else throw new UserError('Acción desconocida');
 });
 
-export const DELETE = route<{ id: number }>('admin', async (b) => {
+export const DELETE = route<{ id: number }>('owner', async (b) => {
   await q('DELETE FROM attendees WHERE id = $1', [Number(b.id)]);
 });

@@ -11,7 +11,7 @@ const csv = (file: string, lines: string[][]) =>
     headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${file}"`, 'Cache-Control': 'no-store' },
   });
 
-export const GET = route('admin', async (_b, _s, req) => {
+export const GET = route('owner', async (_b, _s, req) => {
   const params = new URL(req.url).searchParams;
   if (params.has('people')) {
     return csv('personas.csv', [
