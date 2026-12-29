@@ -4,6 +4,7 @@ import { cleanDni, dniOk, isEmail, newToken, parsePeople } from '@/lib/people';
 import { getParty } from '@/lib/events';
 import { can, maskDni } from '@/lib/perms';
 import { q, type Attendee } from '@/lib/db';
+import { plain } from '@/lib/types';
 import { movePerson, syncPeople } from '@/lib/registry';
 
 export const GET = route('view', async (_b, who, req) => {
@@ -11,7 +12,7 @@ export const GET = route('view', async (_b, who, req) => {
   if (!party || !sees(who, party.id)) throw new UserError('Esa fiesta ya no existe', 404);
   // El código del QR no sale nunca al navegador.
   const { rows } = await q<Attendee>(
-    'SELECT id, name, dni, email, cancelled, sent_at, send_error, used_at, used_door FROM attendees WHERE event_id = $1 ORDER BY name, id',
+    'SELECT id, name, dni, email, cancelled, sent_at, send_error, used_at, used_door, type_id FROM attendees WHERE event_id = $1 ORDER BY name, id',
     [party.id],
   );
   return { people: rows.map((a) => ({
@@ -22,18 +23,21 @@ export const GET = route('view', async (_b, who, req) => {
   })), party };
 });
 
-export const POST = route<{ eventId: number; text?: string; personIds?: number[] }>('edit', async (b, who) => {
+export const POST = route<{ eventId: number; text?: string; personIds?: number[]; typeId?: number }>('edit', async (b, who) => {
   const party = await getParty(Number(b.eventId));
   if (!party || !sees(who, party.id)) throw new UserError('Esa fiesta ya no existe', 404);
+  // Sin tipo elegido, el primero de la fiesta.
+  const typeId = b.typeId ?? party.types[0]?.id ?? null;
+  if (typeId !== null && !party.types.some((x) => x.id === typeId)) throw new UserError('Ese tipo de entrada ya no existe');
   if (Array.isArray(b.personIds)) {
     if (!who.owner) throw new UserError('No tienes permiso para esto', 403);
     const ids = b.personIds.map(Number).filter(Number.isInteger).slice(0, 5000);
     const { rowCount } = await q(
-      `INSERT INTO attendees (event_id, person_id, name, dni, email, token)
-       SELECT $1::int, p.id, p.name, p.dni, p.email, x.token
+      `INSERT INTO attendees (event_id, person_id, name, dni, email, token, type_id)
+       SELECT $1::int, p.id, p.name, p.dni, p.email, x.token, $4::int
        FROM unnest($2::int[], $3::text[]) AS x(id, token) JOIN people p ON p.id = x.id
        ON CONFLICT (event_id, dni) DO NOTHING`,
-      [party.id, ids, ids.map(newToken)],
+      [party.id, ids, ids.map(newToken), typeId],
     );
     return { added: rowCount ?? 0, problems: [] };
   }
@@ -47,13 +51,22 @@ export const POST = route<{ eventId: number; text?: string; personIds?: number[]
       seen.add(p.dni);
       return true;
     });
+    const unknown = new Set<string>();
+    const typeOf = (name: string) => {
+      if (!name) return typeId;
+      const found = party.types.find((x) => plain(x.name) === plain(name));
+      if (!found) unknown.add(name);
+      return found?.id ?? typeId;
+    };
     const { rows } = await q<{ dni: string }>(
-      `INSERT INTO attendees (event_id, name, dni, email, token)
-       SELECT $5::int, * FROM unnest($1::text[], $2::text[], $3::text[], $4::text[])
+      `INSERT INTO attendees (event_id, name, dni, email, token, type_id)
+       SELECT $5::int, * FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $6::int[])
        ON CONFLICT (event_id, dni) DO NOTHING RETURNING dni`,
-      [fresh.map((p) => p.name), fresh.map((p) => p.dni), fresh.map((p) => p.email), fresh.map(newToken), party.id],
+      [fresh.map((p) => p.name), fresh.map((p) => p.dni), fresh.map((p) => p.email), fresh.map(newToken), party.id, fresh.map((p) => typeOf(p.type))],
     );
     added = rows.length;
+    const fallback = party.types.find((x) => x.id === typeId)?.name;
+    for (const n of unknown) problems.push(`No existe el tipo de entrada "${n.slice(0, 40)}". A esas personas se les ha puesto ${fallback}.`);
     await syncPeople(party.id);
     const done = new Set(rows.map((r) => r.dni));
     for (const p of fresh) {
@@ -64,7 +77,7 @@ export const POST = route<{ eventId: number; text?: string; personIds?: number[]
   return { added, problems };
 });
 
-export const PATCH = route<{ id: number; action: string; name?: string; dni?: string; email?: string }>('edit', async (b, who) => {
+export const PATCH = route<{ id: number; action: string; name?: string; dni?: string; email?: string; typeId?: number }>('edit', async (b, who) => {
   const id = Number(b.id);
   const row = (await q<{ event_id: number }>('SELECT event_id FROM attendees WHERE id = $1', [id])).rows[0];
   if (!row || !sees(who, row.event_id)) throw new UserError('Esa persona ya no está en la lista', 404);
@@ -77,15 +90,17 @@ export const PATCH = route<{ id: number; action: string; name?: string; dni?: st
     const dni = cleanDni(String(b.dni ?? ''));
     const email = String(b.email ?? '').trim().toLowerCase();
     if (!name || dni.length < 5 || !isEmail(email)) throw new UserError('Revisa nombre, DNI y correo');
+    const typeId = b.typeId ?? null;
+    if (typeId !== null && !(await q('SELECT 1 FROM ticket_types WHERE id = $1 AND event_id = $2', [typeId, row.event_id])).rowCount) throw new UserError('Ese tipo de entrada ya no existe');
     try {
       // Si cambia el correo, el QR anterior deja de valer: pudo llegarle a otra persona.
       await q(
-        `UPDATE attendees SET name = $2, dni = $3, email = $4,
+        `UPDATE attendees SET name = $2, dni = $3, email = $4, type_id = COALESCE($6::int, type_id),
            token      = CASE WHEN email <> $4 THEN $5 ELSE token END,
            sent_at    = CASE WHEN email <> $4 THEN NULL ELSE sent_at END,
            send_error = CASE WHEN email <> $4 THEN NULL ELSE send_error END
          WHERE id = $1`,
-        [id, name, dni, email, newToken()],
+        [id, name, dni, email, newToken(), typeId],
       );
       await movePerson(id);
     } catch (e) {

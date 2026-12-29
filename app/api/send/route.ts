@@ -17,7 +17,7 @@ export const POST = route<{ eventId: number; id?: number; test?: string; onlyPen
     if (!who.owner) throw new UserError('No tienes permiso para esto', 403);
     if (!isEmail(b.test)) throw new UserError('Correo no válido');
     try {
-      await sendTicket({ name: 'Persona de Prueba', dni: '00000000T', email: b.test, token: 'ESTEQRESDEPRUEBANOESVALIDO' }, ev, poster);
+      await sendTicket({ name: 'Persona de Prueba', dni: '00000000T', email: b.test, token: 'ESTEQRESDEPRUEBANOESVALIDO' }, ev, poster, ev.types[0]);
     } catch (e) {
       throw new UserError((e as Error).message, 502);
     }
@@ -37,7 +37,7 @@ export const POST = route<{ eventId: number; id?: number; test?: string; onlyPen
   ).rows[0];
   if (!a) return { skipped: true };
   try {
-    await sendTicket(a, ev, poster);
+    await sendTicket(a, ev, poster, ev.types.find((x) => x.id === a.type_id));
   } catch (e) {
     const msg = (e as Error).message.slice(0, 300);
     await q('UPDATE attendees SET sending_at = NULL, send_error = $2 WHERE id = $1', [a.id, msg]);

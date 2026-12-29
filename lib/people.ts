@@ -35,16 +35,16 @@ function splitLine(line: string, sep: string) {
   return out;
 }
 
-export type Person = { line: number; name: string; dni: string; email: string };
+export type Person = { line: number; name: string; dni: string; email: string; type: string };
 
-/** Lee lo pegado desde Excel o un CSV. Acepta cabecera (en cualquier orden) o nombre, DNI, correo. */
+/** Lee lo pegado desde Excel o un CSV. Acepta cabecera (en cualquier orden) o nombre, DNI, correo y, si se quiere, tipo de entrada. */
 export function parsePeople(text: string) {
   const lines = text.replace(/^\uFEFF/, '').split(/\r\n|\n|\r/);
   const first = lines.find((l) => l.trim()) ?? '';
   const sep = ['\t', ';', ','].find((s) => first.includes(s)) ?? ';';
   const people: Person[] = [];
   const problems: string[] = [];
-  let col = { name: 0, last: -1, dni: 1, email: 2 };
+  let col = { name: 0, last: -1, dni: 1, email: 2, type: 3 };
   let seen = false;
 
   lines.forEach((raw, i) => {
@@ -55,7 +55,7 @@ export function parsePeople(text: string) {
       if (!f.some((x) => x.includes('@'))) {
         const h = f.map((x) => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
         const find = (re: RegExp) => h.findIndex((x) => re.test(x));
-        const c = { name: find(/nombre|name/), last: find(/^apellidos?\b/), dni: find(/dni|nie|nif|documento/), email: find(/mail|correo/) };
+        const c = { name: find(/nombre|name/), last: find(/^apellidos?\b/), dni: find(/dni|nie|nif|documento/), email: find(/mail|correo/), type: find(/tipo|entrada/) };
         if (c.name >= 0 && c.dni >= 0 && c.email >= 0) { col = c; return; }
       }
     }
@@ -64,7 +64,7 @@ export function parsePeople(text: string) {
     const email = (f[col.email] ?? '').toLowerCase();
     const bad = !name ? 'falta el nombre' : dni.length < 5 ? 'falta el DNI' : !isEmail(email) ? 'correo no válido' : '';
     if (bad) problems.push(`Línea ${i + 1}: ${bad}. No se ha importado.`);
-    else people.push({ line: i + 1, name, dni, email });
+    else people.push({ line: i + 1, name, dni, email, type: f[col.type] ?? '' });
   });
   return { people, problems };
 }

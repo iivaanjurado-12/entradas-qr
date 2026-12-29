@@ -210,3 +210,27 @@ button, .btn, .file, .bar a, .danger > a { display: inline-flex; align-items: ce
 .drop span { display: grid; justify-items: center; gap: 8px; } .drop .lucide { width: 30px; height: 30px; }
 .result .big { width: 76px; height: 76px; }
 input[type=search] { padding-left: 44px; background: #0b0b0d url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23aeadb3' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-4-4'/%3E%3C/svg%3E") 13px center / 20px no-repeat; -webkit-appearance: none; appearance: none; }
+
+.dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 7px; flex-shrink: 0; }
+.types .dot, .choose .dot { margin-right: 0; }
+.type { display: grid; gap: 6px; margin-bottom: 18px; padding: 14px; border-radius: 10px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .14); font-size: 18px; line-height: 1.2; }
+.type b { font-stretch: 112%; font-size: clamp(28px, 8.5vw, 40px); line-height: 1; font-weight: 900; overflow-wrap: anywhere; }
+.type span { display: flex; justify-content: center; align-items: center; gap: 8px; font-weight: 650; }
+.types { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.types button { justify-content: flex-start; gap: 10px; padding: 9px 12px; text-align: left; font-weight: 400; font-size: 15px; }
+.types span { display: grid; min-width: 0; line-height: 1.25; } .types b { font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
+.types button[aria-pressed=true] { background: var(--text); border-color: var(--text); color: var(--bg); }
+.kinds { border: 0; margin: 0; padding: 0; display: grid; gap: 12px; }
+.kinds legend { font-size: 18px; font-weight: 700; padding: 0 0 10px; }
+.kind { display: grid; gap: 14px; padding: 14px; background: #131316; border: 1px solid var(--line); border-radius: 14px; }
+.kind .head { display: grid; grid-template-columns: 48px 1fr; gap: 12px; align-items: end; }
+.kind input[type=color] { width: 48px; height: 50px; padding: 4px; cursor: pointer; }
+.kind .seg button { min-height: 44px; }
+.kind .check { display: flex; align-items: center; gap: 12px; min-height: 44px; color: var(--text); font-size: 16px; }
+.kind .check input { width: 24px; height: 24px; min-height: 0; margin: 0; padding: 0; accent-color: var(--c); }
+.kind .step { display: grid; grid-template-columns: 48px 1fr 48px; align-items: center; text-align: center; }
+.kind .step button { padding: 0; } .kind .step b { font-size: 18px; }
+.kind .link { justify-self: start; }
+.choose > div { display: grid; padding: 14px; background: #0b0b0d; border: 1px solid var(--line); border-radius: 10px; }
+.choose .row { margin-top: 10px; }
+.choose .row button { display: inline-flex; background: var(--card); }

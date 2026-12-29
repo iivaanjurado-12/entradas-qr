@@ -106,10 +106,31 @@ CREATE TABLE IF NOT EXISTS accesses (
 ALTER TABLE scans ADD COLUMN IF NOT EXISTS access_id INTEGER REFERENCES accesses(id) ON DELETE SET NULL;
 `;
 
+// Versión 5: tipos de entrada. Cada fiesta que ya existía recibe uno, "General", con toda su gente.
+const V5 = `
+CREATE TABLE IF NOT EXISTS ticket_types (
+  id        SERIAL PRIMARY KEY,
+  event_id  INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  name      TEXT NOT NULL,
+  color     TEXT NOT NULL,
+  drinks    INTEGER NOT NULL DEFAULT 0,
+  kind      TEXT NOT NULL CHECK (kind IN ('invite', 'paid')),
+  price     INTEGER,
+  pos       INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ticket_types_event ON ticket_types (event_id);
+ALTER TABLE attendees ADD COLUMN IF NOT EXISTS type_id INTEGER REFERENCES ticket_types(id);
+CREATE INDEX IF NOT EXISTS attendees_type ON attendees (type_id);
+ALTER TABLE history ADD COLUMN IF NOT EXISTS type TEXT;
+INSERT INTO ticket_types (event_id, name, color, kind)
+  SELECT id, 'General', '#f4f1ea', 'invite' FROM events e WHERE NOT EXISTS (SELECT 1 FROM ticket_types WHERE event_id = e.id);
+UPDATE attendees a SET type_id = t.id FROM ticket_types t WHERE t.event_id = a.event_id AND a.type_id IS NULL;
+`;
+
 /** Crea o actualiza las tablas. Todo va en una transacción: o se aplica entero o nada. */
 async function migrate(pool: Pool) {
-  const { rows } = await pool.query(`SELECT to_regclass('accesses') IS NOT NULL AS done`);
-  if (!rows[0].done) await pool.query(V1 + V2 + V3 + V4);
+  const { rows } = await pool.query(`SELECT to_regclass('ticket_types') IS NOT NULL AS done`);
+  if (!rows[0].done) await pool.query(V1 + V2 + V3 + V4 + V5);
 }
 
 const g = globalThis as unknown as { pool?: Pool; ready?: Promise<unknown> };
@@ -135,6 +156,7 @@ export type Attendee = {
   id: number;
   event_id: number;
   person_id: number | null;
+  type_id: number | null;
   name: string;
   dni: string;
   email: string;

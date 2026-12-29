@@ -1,11 +1,12 @@
 'use client';
-import { ArrowRight, Ban, CalendarX, Camera, Check, CircleCheck, CircleX, History, LayoutGrid, LogOut, RefreshCw, UserCheck, UserX, WifiOff, type LucideIcon } from 'lucide-react';
+import { ArrowRight, Ban, Banknote, CalendarX, Camera, Check, CircleCheck, CupSoda, Gift, CircleX, History, LayoutGrid, LogOut, RefreshCw, UserCheck, UserX, WifiOff, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
 import Cover from '@/components/cover';
 import { api, hour } from '@/lib/client';
 import { ink, longDate, time } from '@/lib/dates';
 import { can, type Me } from '@/lib/perms';
+import { drinksText, kindText, type TypeInfo } from '@/lib/types';
 
 type Person = { id: number; name: string; dni: string; usedAt: string | null; usedDoor: string | null };
 type Result = 'valid' | 'used' | 'cancelled' | 'unknown' | 'other' | 'date';
@@ -15,12 +16,14 @@ type View =
   | { kind: 'scan' }
   | { kind: 'checking' }
   | { kind: 'offline'; key: Key; scanId: string }
-  | { kind: 'result'; result: Result; person: Person | null; party?: TicketParty | null; scanId: string };
-type Found = { id: number; name: string; dni: string; usedAt: string | null; cancelled: boolean; party: string; open: boolean; starts: string | null };
+  | { kind: 'result'; result: Result; person: Person | null; party?: TicketParty | null; type?: TypeInfo | null; scanId: string };
+type Found = { id: number; name: string; dni: string; usedAt: string | null; cancelled: boolean; party: string; open: boolean; starts: string | null; type: string | null; typeColor: string | null };
 
 const TITLE: Record<Result, string> = { valid: 'VÁLIDA', used: 'YA USADA', cancelled: 'ANULADA', unknown: 'NO EXISTE', other: 'OTRA FIESTA', date: 'NO ES HOY' };
 
 const ICON: Record<Result, LucideIcon> = { valid: CircleCheck, used: History, cancelled: Ban, unknown: CircleX, other: CalendarX, date: CalendarX };
+
+const Drink = ({ n }: { n: number }) => (n ? <CupSoda /> : <Ban />);
 
 let audio: AudioContext | undefined;
 function signal(ok: boolean) {
@@ -76,7 +79,7 @@ export default function Scanner({ me }: { me: Me }) {
     const scanId = retryId ?? crypto.randomUUID();
     for (let i = 0; ; i++) {
       try {
-        const r = await api<{ result: Result; person: Person | null; party?: TicketParty | null }>('/api/scan', { ...key, eventId, scanId }, 'POST', 7000);
+        const r = await api<{ result: Result; person: Person | null; party?: TicketParty | null; type?: TypeInfo | null }>('/api/scan', { ...key, eventId, scanId }, 'POST', 7000);
         signal(r.result === 'valid');
         void loadDoors();
         setView({ kind: 'result', ...r, scanId });
@@ -268,7 +271,7 @@ export default function Scanner({ me }: { me: Me }) {
           <ul>
             {found.map((p) => (
               <li key={p.id}>
-                <div><b>{p.name}</b><span>{p.dni}</span><span>{p.party}{!p.open && p.starts && `, ${longDate(p.starts).toLowerCase()}`}</span></div>
+                <div><b>{p.name}</b><span>{p.dni}</span><span>{p.type && <><i className="dot" style={{ background: p.typeColor! }} />{p.type}, </>}{p.party}{!p.open && p.starts && `, ${longDate(p.starts).toLowerCase()}`}</span></div>
                 {p.cancelled ? <em>Anulada</em> : p.usedAt ? <em>Entró {hour(p.usedAt)}</em> : !p.open || (eventId && p.party !== party?.name) ? <em className="no">No es hoy aquí</em> : (
                   <button onClick={(e) => { e.currentTarget.blur(); void check({ id: p.id }); }}><UserCheck />Dar entrada</button>
                 )}
@@ -297,10 +300,17 @@ export default function Scanner({ me }: { me: Me }) {
               <h1>{TITLE[view.result]}</h1>
               {view.person && (
                 <div className="id">
+                  {view.type && view.result !== 'date' && (
+                    <div className="type" style={{ background: view.type.color, color: ink(view.type.color) }}>
+                      <b>{view.type.name}</b>
+                      <span><Drink n={view.type.drinks} />{drinksText(view.type.drinks)}</span>
+                      <span>{view.type.kind === 'paid' ? <Banknote /> : <Gift />}{kindText(view.type)}</span>
+                    </div>
+                  )}
                   <div className="who">{view.person.name}</div>
                   <div className="dni">{view.person.dni}</div>
                   {view.party && (
-                    <div className="for" style={{ background: view.party.color, color: ink(view.party.color) }}>
+                    <div className="for" style={view.result === 'date' || view.result === 'other' || !view.type ? { background: view.party.color, color: ink(view.party.color) } : undefined}>
                       <b>{view.party.name}</b>
                       {view.party.starts ? `${longDate(view.party.starts)}, ${time(view.party.starts)}` : 'Sin fecha'}
                     </div>

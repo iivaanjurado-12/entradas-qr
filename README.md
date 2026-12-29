@@ -48,6 +48,10 @@ El escáner está siempre abierto y cada QR dice de qué fiesta es. Solo da paso
 4. No cambies la fecha de la fiesta real para probar.
 5. Comprueba la cobertura de datos en la puerta. Sin internet no se puede validar.
 
+## Tipos de entrada
+
+Al crear una fiesta, o después en **Ajustes**, defines sus tipos: nombre, color, si es invitación o de pago, precio y consumiciones. Al escanear salen en grande, y también en el correo y en el CSV. Al importar puedes elegir un tipo para toda la lista o poner una cuarta columna con el nombre del tipo. La app no cobra ni apunta quién ha pagado.
+
 ## Accesos
 
 En **Accesos** creas un enlace personal para cada persona, con sus permisos y las fiestas que puede ver. Se cambian o se quitan al momento, aunque ya haya entrado. El enlace solo se muestra al crearlo: si se pierde, genera uno nuevo y el anterior deja de valer. Crear y borrar fiestas, el registro, los CSV y los accesos son siempre solo tuyos.

@@ -3,6 +3,7 @@ import { Check, ImagePlus, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '@/lib/client';
 import type { Party } from '@/lib/events';
+import TypesEditor, { fromTypes, toTypes } from './types-editor';
 
 const COLORS = ['#ff5a36', '#ffb01f', '#d4f03c', '#2fd48a', '#27c3f3', '#5a6bff', '#c04bff', '#ff4f9a'];
 
@@ -57,6 +58,7 @@ export default function PartyForm({ party, onSaved }: { party?: Party; onSaved: 
     name: party?.name ?? '', date: party?.starts?.slice(0, 10) ?? '', from: party?.starts?.slice(11) ?? '23:00', to: party?.ends?.slice(11) ?? '06:00',
     place: party?.place ?? '', message: party?.message ?? '', color: party?.color ?? COLORS[0],
   });
+  const [types, setTypes] = useState(() => fromTypes(party?.types));
   const [poster, setPoster] = useState<string | null | undefined>(undefined);
   const [fromPoster, setFromPoster] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -70,7 +72,7 @@ export default function PartyForm({ party, onSaved }: { party?: Party; onSaved: 
     setBusy(true);
     setError('');
     try {
-      const r = await api<{ id: number }>('/api/events', { ...v, id: party?.id, poster });
+      const r = await api<{ id: number }>('/api/events', { ...v, id: party?.id, poster, types: toTypes(types) });
       onSaved(r.id);
     } catch (err) {
       setError((err as Error).message);
@@ -118,6 +120,7 @@ export default function PartyForm({ party, onSaved }: { party?: Party; onSaved: 
         <label>Termina<input type="time" value={v.to} onChange={set('to')} required /></label>
       </div>
       <p className="hint">La puerta acepta sus QR desde 6 horas antes de empezar hasta la hora de fin.{v.to <= v.from && ' Termina al día siguiente.'}</p>
+      <TypesEditor types={types} onChange={setTypes} />
       <label>Lugar<input value={v.place} onChange={set('place')} maxLength={160} /></label>
       <label>Mensaje para la entrada (opcional)<textarea rows={3} value={v.message} onChange={set('message')} maxLength={1500} /></label>
       {error && <p className="error" role="alert">{error}</p>}

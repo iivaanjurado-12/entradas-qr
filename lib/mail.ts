@@ -3,16 +3,18 @@ import nodemailer, { type SendMailOptions } from 'nodemailer';
 import QRCode from 'qrcode';
 import { ink, when } from './dates';
 import type { Party } from './events';
+import { drinksText, kindText, type TypeInfo } from './types';
 
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
-export async function sendTicket(to: { name: string; dni: string; email: string; token: string }, ev: Party, poster: Buffer | null) {
+export async function sendTicket(to: { name: string; dni: string; email: string; token: string }, ev: Party, poster: Buffer | null, type?: TypeInfo) {
   const from = process.env.MAIL_FROM;
   if (!from) throw new Error('Falta la variable MAIL_FROM');
   const png = await QRCode.toBuffer(to.token, { type: 'png', width: 640, margin: 4, errorCorrectionLevel: 'M' });
   const title = ev.name;
   const details = [when(ev.starts, ev.ends), ev.place].filter(Boolean);
+  const perks = type ? [kindText(type), drinksText(type.drinks)].join(' · ') : '';
   const subject = `Tu entrada para ${title}`;
   const rule = 'Entrada personal. Lleva tu DNI: se comprobará en la puerta. El QR solo sirve una vez y solo para esta fecha, no lo compartas.';
 
@@ -29,11 +31,12 @@ ${details.map((d) => `<div style="font-size:16px;line-height:1.4;padding-top:8px
 </td></tr>
 <tr><td align="center" style="padding:20px 24px 4px"><img src="cid:qr" width="300" height="300" alt="Código QR de tu entrada (también va adjunto)" style="display:block;width:300px;max-width:100%;height:auto"></td></tr>
 <tr><td align="center" style="padding:4px 24px 22px"><div style="font-size:21px;font-weight:bold">${esc(to.name)}</div><div style="font-size:16px;padding-top:4px">DNI ${esc(to.dni)}</div></td></tr>
+${type ? `<tr><td style="padding:0 24px 22px"><div style="background:${type.color};color:${ink(type.color)};border:1px solid #d5d5d8;padding:14px;text-align:center"><div style="font-size:22px;font-weight:bold">${esc(type.name)}</div><div style="font-size:15px;padding-top:4px">${esc(perks)}</div></div></td></tr>` : ''}
 ${ev.message ? `<tr><td style="padding:0 24px 18px;font-size:15px;line-height:1.5">${esc(ev.message).replace(/\n/g, '<br>')}</td></tr>` : ''}
 <tr><td style="padding:16px 24px 24px;border-top:2px dashed #c4c4c8;font-size:14px;line-height:1.5;color:#4c4c52">${rule}</td></tr>
 <tr><td style="padding:0 24px 24px;font-size:12px;line-height:1.5;color:#5f5f66">${esc(privacy)}</td></tr>
 </table></td></tr></table></body></html>`;
-  const text = [title, ...details, '', `${to.name} - DNI ${to.dni}`, '', ev.message, '', 'Tu código QR va adjunto en este correo.', rule, '', privacy].join('\n');
+  const text = [title, ...details, '', `${to.name} - DNI ${to.dni}`, ...(type ? [`${type.name}: ${perks}`] : []), '', ev.message, '', 'Tu código QR va adjunto en este correo.', rule, '', privacy].join('\n');
 
   const images = [
     { filename: 'entrada-qr.png', content: png, cid: 'qr' },

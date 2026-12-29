@@ -11,10 +11,11 @@ import { api, hour } from '@/lib/client';
 import { ink, when } from '@/lib/dates';
 import type { Party } from '@/lib/events';
 import { can, type Me } from '@/lib/perms';
+import { drinksText, kindText, type TicketType } from '@/lib/types';
 
 type Person = {
   id: number; name: string; dni: string; email: string; cancelled: boolean; dniOk: boolean;
-  sent_at: string | null; send_error: string | null; used_at: string | null; used_door: string | null;
+  sent_at: string | null; send_error: string | null; used_at: string | null; used_door: string | null; type_id: number | null;
 };
 type Filter = 'all' | 'pending' | 'error' | 'in' | 'out';
 type Msg = { text: string; bad?: boolean } | null;
@@ -43,6 +44,8 @@ export default function PartyPanel({ id, me }: { id: number; me: Me }) {
   const [people, setPeople] = useState<Person[]>([]);
   const [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState('');
+  const [type, setType] = useState(0);
+  const [newType, setNewType] = useState(0);
   const [sheet, setSheet] = useState<'add' | 'settings' | null>(null);
   const [openId, setOpenId] = useState<number | null>(null);
   const [list, setList] = useState('');
@@ -87,7 +90,7 @@ export default function PartyPanel({ id, me }: { id: number; me: Me }) {
     let added = 0;
     let bad: string[] = [];
     const ok = await run(async () => {
-      const r = await api<{ added: number; problems: string[] }>('/api/attendees', { eventId: id, ...body });
+      const r = await api<{ added: number; problems: string[] }>('/api/attendees', { eventId: id, typeId: newType || undefined, ...body });
       added = r.added;
       bad = r.problems;
     });
@@ -110,7 +113,9 @@ export default function PartyPanel({ id, me }: { id: number; me: Me }) {
   const pending = active.filter((p) => !p.sent_at);
   const inside = people.filter((p) => p.used_at);
   const s = search.trim().toLowerCase();
-  const shown = people
+  const typeOf = (p: Person) => party.types.find((x) => x.id === p.type_id);
+  const ofType = people.filter((p) => !type || p.type_id === type);
+  const shown = ofType
     .filter(FILTERS.find((f) => f[0] === filter)![2])
     .filter((p) => !s || `${p.name} ${p.dni} ${p.email}`.toLowerCase().includes(s));
   const current = people.find((p) => p.id === openId);
@@ -155,10 +160,19 @@ export default function PartyPanel({ id, me }: { id: number; me: Me }) {
 
       {people.length > 0 && (
         <div className="tools">
+          {party.types.length > 1 && (
+            <div className="types" role="group" aria-label="Tipo de entrada">
+              {party.types.map((x) => (
+                <button key={x.id} aria-pressed={type === x.id} onClick={() => setType(type === x.id ? 0 : x.id)}>
+                  <i className="dot" style={{ background: x.color }} /><span><b>{x.name}</b>{x.inside} de {x.total} dentro</span>
+                </button>
+              ))}
+            </div>
+          )}
           <input type="search" aria-label="Buscar" placeholder="Buscar nombre, DNI o correo" value={search} onChange={(e) => setSearch(e.target.value)} />
           <div className="chips">
             {FILTERS.map(([k, label, fn]) => {
-              const n = people.filter(fn).length;
+              const n = ofType.filter(fn).length;
               return (k !== 'error' || n > 0) && <button key={k} aria-pressed={filter === k} onClick={() => setFilter(k)}>{label} {n}</button>;
             })}
           </div>
@@ -171,7 +185,7 @@ export default function PartyPanel({ id, me }: { id: number; me: Me }) {
           return (
             <li key={p.id}>
               <button onClick={() => { setMsg(null); setOpenId(p.id); }}>
-                <span className="data"><b>{p.name}</b><span>{p.dni}{!p.dniOk && <em> revisar</em>}</span></span>
+                <span className="data"><b>{p.name}</b><span>{p.dni}{!p.dniOk && <em> revisar</em>}</span>{party.types.length > 1 && typeOf(p) && <span><i className="dot" style={{ background: typeOf(p)!.color }} />{typeOf(p)!.name}</span>}</span>
                 <Status cls={cls} label={label} />
               </button>
             </li>
@@ -187,9 +201,10 @@ export default function PartyPanel({ id, me }: { id: number; me: Me }) {
             <button aria-pressed={from === 'list'} onClick={() => setFrom('list')}><ClipboardList />Lista nueva</button>
             <button aria-pressed={from === 'registry'} onClick={() => setFrom('registry')}><Users />De tu registro</button>
           </div>}
+          <TypeSelect types={party.types} value={newType || party.types[0]?.id} onChange={setNewType} label="Tipo de entrada" />
           {from === 'registry' && <PickPeople already={new Set(people.map((p) => p.dni))} busy={busy} onAdd={(personIds) => void add({ personIds })} />}
           {from === 'list' && <>
-          <p>Pega las columnas desde Excel o sube un CSV: nombre, DNI y correo.</p>
+          <p>Pega las columnas desde Excel o sube un CSV: nombre, DNI y correo.{party.types.length > 1 && ' Si añades una cuarta columna con el tipo de entrada, se usa ese.'}</p>
           <textarea rows={7} aria-label="Lista de personas" value={list} onChange={(e) => setList(e.target.value)} placeholder={'Ana Pérez López;12345678Z;ana@correo.es'} />
           <div className="row">
             <button className="main" disabled={busy || !list.trim()} onClick={() => void add({ text: list })}><UserPlus />Añadir a la lista</button>
@@ -209,16 +224,29 @@ export default function PartyPanel({ id, me }: { id: number; me: Me }) {
         <PartySettings party={party} onClose={() => setSheet(null)} onSaved={() => void run(async () => {}, 'Cambios guardados.')} onDeleted={() => { location.href = '/panel'; }} />
       )}
 
-      {current && <PersonSheet key={current.id} p={current} eventId={id} me={me} dated={!!party.starts && !party.past} busy={busy || !!progress} run={run} note={note} onClose={() => setOpenId(null)} />}
+      {current && <PersonSheet key={current.id} p={current} eventId={id} me={me} types={party.types} dated={!!party.starts && !party.past} busy={busy || !!progress} run={run} note={note} onClose={() => setOpenId(null)} />}
     </main>
   );
 }
 
-function PersonSheet({ p, me, eventId, dated, busy, run, note, onClose }: {
-  p: Person; me: Me; eventId: number; dated: boolean; busy: boolean; run: (fn: () => Promise<unknown>, ok?: string) => Promise<boolean>; note: React.ReactNode; onClose: () => void;
+/** Solo aparece si hay más de un tipo entre los que elegir. */
+function TypeSelect({ types, value, onChange, label }: { types: TicketType[]; value?: number; onChange: (id: number) => void; label: string }) {
+  if (types.length < 2) return null;
+  return (
+    <label>{label}
+      <select value={value} onChange={(e) => onChange(Number(e.target.value))}>
+        {types.map((x) => <option key={x.id} value={x.id}>{x.name}: {kindText(x).toLowerCase()}, {drinksText(x.drinks).toLowerCase()}</option>)}
+      </select>
+    </label>
+  );
+}
+
+function PersonSheet({ p, me, types, eventId, dated, busy, run, note, onClose }: {
+  p: Person; me: Me; types: TicketType[]; eventId: number; dated: boolean; busy: boolean; run: (fn: () => Promise<unknown>, ok?: string) => Promise<boolean>; note: React.ReactNode; onClose: () => void;
 }) {
-  const [v, setV] = useState({ name: p.name, dni: p.dni, email: p.email });
-  const changed = v.name !== p.name || v.dni !== p.dni || v.email !== p.email;
+  const [v, setV] = useState({ name: p.name, dni: p.dni, email: p.email, typeId: p.type_id ?? undefined });
+  const mine = types.find((x) => x.id === p.type_id);
+  const changed = v.name !== p.name || v.dni !== p.dni || v.email !== p.email || (v.typeId ?? null) !== p.type_id;
   const act = (action: string, ok: string) => run(() => api('/api/attendees', { id: p.id, action }, 'PATCH'), ok);
   return (
     <Sheet title={p.name} onClose={onClose}>
@@ -226,6 +254,7 @@ function PersonSheet({ p, me, eventId, dated, busy, run, note, onClose }: {
         {p.cancelled ? 'Entrada anulada.' : p.used_at ? `Entró el ${hour(p.used_at)}, ${p.used_door}.` : p.send_error ? `No se pudo enviar: ${p.send_error}` : p.sent_at ? `Entrada enviada el ${hour(p.sent_at)}.` : 'Entrada sin enviar.'}
         {!p.dniOk && ' La letra del DNI no cuadra; si es un pasaporte, es normal.'}
       </p>
+      {mine && <p><i className="dot" style={{ background: mine.color }} /><b>{mine.name}</b>: {kindText(mine).toLowerCase()}, {drinksText(mine.drinks).toLowerCase()}.</p>}
       {note}
       <div className="row">
         {!p.cancelled && dated && can(me, 'send') && (
@@ -240,6 +269,8 @@ function PersonSheet({ p, me, eventId, dated, busy, run, note, onClose }: {
         <label>Nombre<input value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} required /></label>
         <label>DNI<input value={v.dni} onChange={(e) => setV({ ...v, dni: e.target.value })} required /></label>
         <label>Correo<input type="email" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} required /></label>
+        <TypeSelect types={types} value={v.typeId} onChange={(typeId) => setV({ ...v, typeId })} label="Tipo de entrada" />
+        {(v.typeId ?? null) !== p.type_id && p.sent_at && v.email === p.email && <p className="hint">Su QR sigue valiendo y en la puerta saldrá el tipo nuevo, pero el correo que recibió dice el antiguo.</p>}
         {v.email !== p.email && <p className="hint">Al cambiar el correo, el QR anterior deja de valer y tendrás que enviar el nuevo.</p>}
         <button disabled={busy || !changed}><Check />Guardar cambios</button>
       </form> : <p>DNI {p.dni}{p.email && <><br />{p.email}</>}</p>}

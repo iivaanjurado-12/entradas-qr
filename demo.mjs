@@ -39,9 +39,14 @@ const party = async (name, place, color, starts, ends) =>
   (await db.query(`INSERT INTO events (name, place, color, starts_at, ends_at) VALUES ($1, $2, $3, now() + $4::interval, now() + $5::interval) RETURNING id`, [name, place, color, starts, ends])).rows[0].id;
 const today = await party('Fiesta de hoy', 'Baena', '#ff4f9a', '-1 hour', '8 hours');
 const later = await party('Noche remember', 'Baena', '#27c3f3', '14 days', '14 days 7 hours');
-const person = `INSERT INTO attendees (event_id, name, dni, email, token, sent_at) VALUES ($1, 'Persona de Prueba', '12345678Z', 'prueba@ejemplo.es', $2, now())`;
-await db.query(person, [today, 'DEMOQRPARAPROBARLAENTRADA2']);
-await db.query(person, [later, 'DEMOQRDEOTRAFIESTADISTINTA']);
+const type = async (event, name, color, drinks, kind, price, pos) =>
+  (await db.query(`INSERT INTO ticket_types (event_id, name, color, drinks, kind, price, pos) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`, [event, name, color, drinks, kind, price, pos])).rows[0].id;
+const vip = await type(today, 'VIP', '#ffc93c', 2, 'paid', 2500, 0);
+await type(today, 'Invitado', '#2fd48a', 0, 'invite', null, 1);
+const general = await type(later, 'General', '#f4f1ea', 1, 'paid', 1000, 0);
+const person = `INSERT INTO attendees (event_id, name, dni, email, token, sent_at, type_id) VALUES ($1, 'Persona de Prueba', '12345678Z', 'prueba@ejemplo.es', $2, now(), $3)`;
+await db.query(person, [today, 'DEMOQRPARAPROBARLAENTRADA2', vip]);
+await db.query(person, [later, 'DEMOQRDEOTRAFIESTADISTINTA', general]);
 console.log(`
 Demo lista: ${url}
 

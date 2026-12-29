@@ -1,6 +1,7 @@
 import { route } from '@/lib/api';
 import { q, type Attendee } from '@/lib/db';
 import { listPeople } from '@/lib/registry';
+import type { TypeInfo } from '@/lib/types';
 
 const when = (d: string | null) => (d ? new Date(d).toLocaleString('es-ES', { timeZone: 'Europe/Madrid' }) : '');
 // La comilla inicial evita que Excel ejecute como fórmula un texto que empiece por = + - @
@@ -20,10 +21,10 @@ export const GET = route('owner', async (_b, _s, req) => {
     ]);
   }
   const id = Number(params.get('event'));
-  const { rows } = await q<Attendee>('SELECT * FROM attendees WHERE event_id = $1 ORDER BY name, id', [Number.isInteger(id) ? id : 0]);
+  const { rows } = await q<Attendee & { type: TypeInfo | null }>('SELECT a.*, to_json(t) AS type FROM attendees a LEFT JOIN ticket_types t ON t.id = a.type_id WHERE a.event_id = $1 ORDER BY a.name, a.id', [Number.isInteger(id) ? id : 0]);
   const lines = [
-    ['Nombre', 'DNI', 'Correo', 'Enviada', 'Entró', 'Puerta', 'Anulada'],
-    ...rows.map((a) => [a.name, a.dni, a.email, when(a.sent_at), when(a.used_at), a.used_door ?? '', a.cancelled ? 'Sí' : '']),
+    ['Nombre', 'DNI', 'Correo', 'Tipo', 'Consumiciones', 'Modalidad', 'Precio', 'Enviada', 'Entró', 'Puerta', 'Anulada'],
+    ...rows.map((a) => [a.name, a.dni, a.email, a.type?.name ?? '', String(a.type?.drinks ?? ''), !a.type ? '' : a.type.kind === 'paid' ? 'De pago' : 'Invitación', a.type?.price ? (a.type.price / 100).toFixed(2).replace('.', ',') : '', when(a.sent_at), when(a.used_at), a.used_door ?? '', a.cancelled ? 'Sí' : '']),
   ];
   return csv('asistentes.csv', lines);
 });

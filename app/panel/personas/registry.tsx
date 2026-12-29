@@ -72,10 +72,10 @@ export default function Registry() {
     setPicked(new Set());
     setMsg(r);
   }
-  async function addTo(p: Party) {
+  async function addTo(p: Party, typeId?: number) {
     setSheet(null);
     try {
-      const r = await api<{ added: number }>('/api/attendees', { eventId: p.id, personIds: chosen.map((c) => c.id) });
+      const r = await api<{ added: number }>('/api/attendees', { eventId: p.id, personIds: chosen.map((c) => c.id), typeId });
       await load();
       const already = chosen.length - r.added;
       // Se quedan elegidas y con la fiesta puesta: el siguiente paso natural es enviarles la entrada.
@@ -151,7 +151,12 @@ export default function Registry() {
 
       {sheet === 'add' && (
         <Sheet title={`Añadir ${howMany(chosen.length)}`} onClose={() => setSheet(null)}>
-          {next.length ? <div className="choose">{next.map((p) => <button key={p.id} onClick={() => void addTo(p)}><b>{p.name}</b><span>{p.starts ? longDate(p.starts) : 'Sin fecha'}</span></button>)}</div> : <p>No tienes ninguna fiesta próxima. Crea una primero.</p>}
+          {next.length ? <div className="choose">{next.map((p) => (
+            <div key={p.id}>
+              <b>{p.name}</b><span>{p.starts ? longDate(p.starts) : 'Sin fecha'}</span>
+              <div className="row">{p.types.map((x) => <button key={x.id} onClick={() => void addTo(p, x.id)}><i className="dot" style={{ background: x.color }} />{x.name}</button>)}</div>
+            </div>
+          ))}</div> : <p>No tienes ninguna fiesta próxima. Crea una primero.</p>}
         </Sheet>
       )}
       {sheet === 'send' && <SendSheet chosen={chosen} parties={next} initial={current && !current.past ? current.id : null} onClose={() => setSheet(null)} onSend={sendMany} />}
@@ -251,7 +256,7 @@ function PersonFile({ p, parties, sender, reload, onClose, onDeleted }: {
             const [label, cls] = x.past && !t.used && !t.cancelled ? ['No entró', 'none'] : status(t);
             return (
               <li key={x.id}>
-                <span><b>{x.name}</b>{x.starts ? longDate(x.starts) : 'Sin fecha'}<Status cls={cls} label={label} /></span>
+                <span><b>{x.name}</b>{x.starts ? longDate(x.starts) : 'Sin fecha'}{t.type && `, ${t.type}`}<Status cls={cls} label={label} /></span>
                 {!x.past && (
                   <span className="do">
                     {!t.used && !t.cancelled && x.starts && (
@@ -263,17 +268,22 @@ function PersonFile({ p, parties, sender, reload, onClose, onDeleted }: {
               </li>
             );
           })}
-          {gone.map((x, i) => <li key={`g${i}`}><span><b>{x.party}</b>{x.starts ? longDate(x.starts) : 'Sin fecha'}, fiesta borrada<Status cls={x.entered_at ? 'in' : 'none'} label={x.entered_at ? 'Entró' : 'No entró'} /></span></li>)}
+          {gone.map((x, i) => <li key={`g${i}`}><span><b>{x.party}</b>{x.starts ? longDate(x.starts) : 'Sin fecha'}{x.type && `, ${x.type}`}, fiesta borrada<Status cls={x.entered_at ? 'in' : 'none'} label={x.entered_at ? 'Entró' : 'No entró'} /></span></li>)}
           {!mine.length && !gone.length && <li>No está en ninguna fiesta.</li>}
         </ul>
         {free.length > 0 && (
           <label>Añadir a otra fiesta
             <select value={0} disabled={locked} onChange={(e) => {
-              const x = free.find((y) => y.id === Number(e.target.value));
-              if (x) void run(() => api('/api/attendees', { eventId: x.id, personIds: [p.id] }), `En la lista de ${x.name}. Falta enviarle la entrada.`);
+              const [party, type] = e.target.value.split(':').map(Number);
+              const x = free.find((y) => y.id === party);
+              if (x) void run(() => api('/api/attendees', { eventId: x.id, personIds: [p.id], typeId: type }), `En la lista de ${x.name}. Falta enviarle la entrada.`);
             }}>
               <option value={0}>Elige la fiesta</option>
-              {free.map((x) => <option key={x.id} value={x.id}>{x.name}{x.starts ? `, ${longDate(x.starts)}` : ''}</option>)}
+              {free.map((x) => (
+                <optgroup key={x.id} label={`${x.name}${x.starts ? `, ${longDate(x.starts)}` : ''}`}>
+                  {x.types.map((y) => <option key={y.id} value={`${x.id}:${y.id}`}>{x.name}: {y.name}</option>)}
+                </optgroup>
+              ))}
             </select>
           </label>
         )}
