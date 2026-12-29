@@ -1,28 +1,39 @@
 'use client';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import Cover from '@/components/cover';
 import PartyForm from '@/components/party-form';
+import PartySettings, { deleteParty } from '@/components/party-settings';
 import Sheet from '@/components/sheet';
 import { api } from '@/lib/client';
 import { ink, longDate, time } from '@/lib/dates';
 import type { Party } from '@/lib/events';
 
-function Card({ p }: { p: Party }) {
+function Card({ p, onOptions, onDelete }: { p: Party; onOptions: () => void; onDelete: () => void }) {
   return (
-    <a className="card" href={`/panel/${p.id}`} style={{ '--c': p.color, '--ink': ink(p.color) } as React.CSSProperties}>
+    <article className="card" style={{ '--c': p.color, '--ink': ink(p.color) } as React.CSSProperties}>
       <Cover party={p} />
       <div className="card-in">
         {p.open && <span className="tag">Puerta abierta</span>}
-        <h3>{p.name}</h3>
+        <h3><a href={`/panel/${p.id}`}>{p.name}</a></h3>
         <p>{p.starts ? <>{longDate(p.starts)}<br />{time(p.starts)}{p.place && `, ${p.place}`}</> : 'Falta poner la fecha'}</p>
         <p className="nums">{p.open || p.past ? <><b>{p.inside}</b> de {p.total} dentro</> : <><b>{p.total}</b> {p.total === 1 ? 'persona' : 'personas'}{p.pending > 0 && `, ${p.pending} sin enviar`}</>}</p>
+        <button className="link" aria-label={`Ajustes de ${p.name}`} onClick={onOptions}>Ajustes</button>
+        <button className="link bad" aria-label={`Borrar ${p.name}`} onClick={onDelete}>Borrar</button>
       </div>
-    </a>
+    </article>
   );
 }
 
 export default function Parties({ parties }: { parties: Party[] }) {
+  const router = useRouter();
   const [creating, setCreating] = useState(false);
+  const [options, setOptions] = useState<Party | null>(null);
+  const [msg, setMsg] = useState('');
+  const gone = (p: Party) => { setMsg(`${p.name} borrada. Su gente sigue en Personas.`); setOptions(null); router.refresh(); };
+  const card = (p: Party) => (
+    <Card key={p.id} p={p} onOptions={() => { setMsg(''); setOptions(p); }} onDelete={() => deleteParty(p).then((ok) => ok && gone(p), (e) => setMsg(e.message))} />
+  );
   const next = parties.filter((p) => !p.past);
   const past = parties.filter((p) => p.past).reverse();
   return (
@@ -34,10 +45,18 @@ export default function Parties({ parties }: { parties: Party[] }) {
           <button className="link" onClick={() => api('/api/logout').finally(() => { location.href = '/login?a=panel'; })}>Salir</button>
         </nav>
       </header>
-      <button className="main new" onClick={() => setCreating(true)}>Crear fiesta</button>
+      <div className="new">
+        <button className="main" onClick={() => setCreating(true)}>Crear fiesta</button>
+        <a className="btn" href="/panel/personas">Personas</a>
+      </div>
+      {msg && <p className="notice" role="status">{msg}</p>}
       {parties.length === 0 && <p className="empty">Crea tu primera fiesta: ponle cartel, fecha y lista, y envía las entradas.</p>}
-      {next.length > 0 && <section className="grid">{next.map((p) => <Card key={p.id} p={p} />)}</section>}
-      {past.length > 0 && <><h2>Pasadas</h2><section className="grid old">{past.map((p) => <Card key={p.id} p={p} />)}</section></>}
+      {next.length > 0 && <section className="grid">{next.map(card)}</section>}
+      {past.length > 0 && <><h2>Pasadas</h2><section className="grid old">{past.map(card)}</section></>}
+      {options && (
+        <PartySettings party={options} onClose={() => setOptions(null)} onSaved={() => { setMsg(`Cambios guardados en ${options.name}.`); router.refresh(); }}
+          onDeleted={() => gone(options)} />
+      )}
       {creating && (
         <Sheet title="Nueva fiesta" onClose={() => setCreating(false)}>
           <PartyForm onSaved={(id) => { location.href = `/panel/${id}`; }} />

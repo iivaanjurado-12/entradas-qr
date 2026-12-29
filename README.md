@@ -49,13 +49,17 @@ El escáner solo abre las fiestas de ese momento: desde 6 horas antes de empezar
 4. No cambies la fecha de la fiesta real para probar.
 5. Comprueba la cobertura de datos en la puerta. Sin internet no se puede validar.
 
+## Registro de personas
+
+Todo el que entra en una lista queda en **Personas**, con las fiestas en las que ha estado y si entró. Se conserva aunque borres la fiesta. Para una fiesta nueva, en **Añadir personas > De tu registro** eliges a quién añadir. Si alguien pide que borres sus datos, **Borrar del registro y de todas las fiestas** lo elimina de todas partes.
+
 ## Reenviar una entrada
 
 En el panel, **Opciones > Reenviar con QR nuevo**. El QR anterior deja de valer en ese momento.
 
 ## Después del evento
 
-En **Ajustes**, descarga el CSV si lo necesitas y borra la fiesta con sus datos. La lista contiene DNIs: guárdala solo el tiempo necesario e informa a los asistentes de para qué los usas.
+En **Ajustes**, descarga el CSV si lo necesitas y borra la fiesta. Las personas siguen en el registro, que contiene DNIs: informa a los asistentes de que los guardas y para qué, y no los conserves más tiempo del necesario.
 
 ## En local
 

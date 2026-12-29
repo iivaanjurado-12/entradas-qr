@@ -2,6 +2,7 @@ import { route, UserError } from '@/lib/api';
 import { cleanDni, dniOk, isEmail, newToken, parsePeople } from '@/lib/people';
 import { getParty } from '@/lib/events';
 import { q, type Attendee } from '@/lib/db';
+import { movePerson, syncPeople } from '@/lib/registry';
 
 export const GET = route('admin', async (_b, _s, req) => {
   const party = await getParty(Number(new URL(req.url).searchParams.get('event')));
@@ -14,9 +15,20 @@ export const GET = route('admin', async (_b, _s, req) => {
   return { people: rows.map((a) => ({ ...a, dniOk: dniOk(a.dni) })), party };
 });
 
-export const POST = route<{ eventId: number; text: string }>('admin', async (b) => {
+export const POST = route<{ eventId: number; text?: string; personIds?: number[] }>('admin', async (b) => {
   const party = await getParty(Number(b.eventId));
   if (!party) throw new UserError('Esa fiesta ya no existe', 404);
+  if (Array.isArray(b.personIds)) {
+    const ids = b.personIds.map(Number).filter(Number.isInteger).slice(0, 5000);
+    const { rowCount } = await q(
+      `INSERT INTO attendees (event_id, person_id, name, dni, email, token)
+       SELECT $1::int, p.id, p.name, p.dni, p.email, x.token
+       FROM unnest($2::int[], $3::text[]) AS x(id, token) JOIN people p ON p.id = x.id
+       ON CONFLICT (event_id, dni) DO NOTHING`,
+      [party.id, ids, ids.map(newToken)],
+    );
+    return { added: rowCount ?? 0, problems: [] };
+  }
   const { people, problems } = parsePeople(String(b.text ?? ''));
   if (people.length > 5000) throw new UserError('Máximo 5000 personas por importación');
   let added = 0;
@@ -34,6 +46,7 @@ export const POST = route<{ eventId: number; text: string }>('admin', async (b) 
       [fresh.map((p) => p.name), fresh.map((p) => p.dni), fresh.map((p) => p.email), fresh.map(newToken), party.id],
     );
     added = rows.length;
+    await syncPeople(party.id);
     const done = new Set(rows.map((r) => r.dni));
     for (const p of fresh) {
       if (!done.has(p.dni)) problems.push(`Línea ${p.line}: el DNI ${p.dni} ya estaba en esta fiesta. No se ha tocado.`);
@@ -63,6 +76,7 @@ export const PATCH = route<{ id: number; action: string; name?: string; dni?: st
          WHERE id = $1`,
         [id, name, dni, email, newToken()],
       );
+      await movePerson(id);
     } catch (e) {
       if ((e as { code?: string }).code === '23505') throw new UserError('Ya hay otra persona con ese DNI en esta fiesta');
       throw e;

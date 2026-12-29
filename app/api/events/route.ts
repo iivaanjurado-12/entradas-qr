@@ -1,6 +1,7 @@
 import { route, UserError } from '@/lib/api';
 import { listParties } from '@/lib/events';
 import { q } from '@/lib/db';
+import { syncPeople } from '@/lib/registry';
 
 type Body = { id?: number; name?: string; date?: string; from?: string; to?: string; place?: string; message?: string; color?: string; poster?: string | null };
 const t = (s: unknown, n: number) => String(s ?? '').trim().slice(0, n);
@@ -42,13 +43,24 @@ export const POST = route<Body>('admin', async (b) => {
   return { id: rows[0].id };
 });
 
-/** reset: deja las entradas de la fiesta sin usar. delete: borra la fiesta con toda su gente. */
+/** reset: deja las entradas de la fiesta sin usar. delete: borra la fiesta, pero su gente y su asistencia quedan en el registro. */
 export const DELETE = route<{ id: number; mode: string; confirm: string }>('admin', async (b) => {
   if (b.confirm !== 'BORRAR') throw new UserError('Escribe BORRAR para confirmar');
   const id = Number(b.id);
   if (b.mode === 'reset') {
     await q('UPDATE attendees SET used_at = NULL, used_door = NULL, used_scan = NULL WHERE event_id = $1', [id]);
     await q('DELETE FROM scans WHERE event_id = $1', [id]);
-  } else if (b.mode === 'delete') await q('DELETE FROM events WHERE id = $1', [id]);
-  else throw new UserError('Acción desconocida');
+  } else if (b.mode === 'delete') {
+    await syncPeople(id);
+    // Guardar la asistencia y borrar la fiesta va en una sola operación: o las dos cosas o ninguna.
+    await q(
+      `WITH saved AS (
+         INSERT INTO history (person_id, party, starts_at, entered_at)
+         SELECT a.person_id, e.name, e.starts_at, a.used_at FROM attendees a JOIN events e ON e.id = a.event_id
+         WHERE e.id = $1 AND a.person_id IS NOT NULL AND (NOT a.cancelled OR a.used_at IS NOT NULL)
+       )
+       DELETE FROM events WHERE id = $1`,
+      [id],
+    );
+  } else throw new UserError('Acción desconocida');
 });

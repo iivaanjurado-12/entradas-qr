@@ -1,7 +1,8 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Cover from '@/components/cover';
-import PartyForm from '@/components/party-form';
+import PartySettings from '@/components/party-settings';
+import PickPeople from '@/components/pick-people';
 import Sheet from '@/components/sheet';
 import { api, hour } from '@/lib/client';
 import { ink, when } from '@/lib/dates';
@@ -44,7 +45,7 @@ export default function PartyPanel({ id }: { id: number }) {
   const [problems, setProblems] = useState<string[]>([]);
   const [msg, setMsg] = useState<Msg>(null);
   const [progress, setProgress] = useState<{ done: number; total: number; failed: number } | null>(null);
-  const [testTo, setTestTo] = useState('');
+  const [from, setFrom] = useState<'list' | 'registry'>('list');
   const [busy, setBusy] = useState(false);
   const stop = useRef(false);
 
@@ -85,11 +86,11 @@ export default function PartyPanel({ id }: { id: number }) {
 
   if (!party) return <main className="wide"><p>{msg?.text ?? 'Cargando…'}</p>{msg && <a href="/panel">Volver a tus fiestas</a>}</main>;
 
-  async function importList() {
+  async function add(body: { text: string } | { personIds: number[] }) {
     let added = 0;
     let bad: string[] = [];
     const ok = await run(async () => {
-      const r = await api<{ added: number; problems: string[] }>('/api/attendees', { eventId: id, text: list });
+      const r = await api<{ added: number; problems: string[] }>('/api/attendees', { eventId: id, ...body });
       added = r.added;
       bad = r.problems;
     });
@@ -130,19 +131,9 @@ export default function PartyPanel({ id }: { id: number }) {
       : { text: `${done} de ${ids.length} entradas enviadas.` });
   }
 
-  function danger(mode: 'reset' | 'delete') {
-    const what = mode === 'reset' ? 'Todas las entradas de esta fiesta volverán a estar sin usar.' : 'Se borrará la fiesta con toda su gente y sus QR dejarán de valer. No se puede deshacer.';
-    const c = prompt(`${what}\nEscribe BORRAR para confirmar.`);
-    if (c === null) return;
-    const call = () => api('/api/events', { id, mode, confirm: c.trim().toUpperCase() }, 'DELETE');
-    if (mode === 'reset') void run(call, 'Todas las entradas están sin usar.').then((ok) => ok && setSheet(null));
-    else call().then(() => { location.href = '/panel'; }, (e) => setMsg({ text: e.message, bad: true }));
-  }
-
   const active = people.filter((p) => !p.cancelled);
   const pending = active.filter((p) => !p.sent_at);
   const inside = people.filter((p) => p.used_at);
-  const sent = people.some((p) => p.sent_at);
   const s = search.trim().toLowerCase();
   const shown = people
     .filter(FILTERS.find((f) => f[0] === filter)![2])
@@ -219,36 +210,30 @@ export default function PartyPanel({ id }: { id: number }) {
 
       {sheet === 'add' && (
         <Sheet title="Añadir personas" onClose={() => setSheet(null)}>
+          <div className="seg">
+            <button aria-pressed={from === 'list'} onClick={() => setFrom('list')}>Lista nueva</button>
+            <button aria-pressed={from === 'registry'} onClick={() => setFrom('registry')}>De tu registro</button>
+          </div>
+          {from === 'registry' && <PickPeople already={new Set(people.map((p) => p.dni))} busy={busy} onAdd={(personIds) => void add({ personIds })} />}
+          {from === 'list' && <>
           <p>Pega las columnas desde Excel o sube un CSV: nombre, DNI y correo.</p>
           <textarea rows={7} aria-label="Lista de personas" value={list} onChange={(e) => setList(e.target.value)} placeholder={'Ana Pérez López;12345678Z;ana@correo.es'} />
           <div className="row">
-            <button className="main" disabled={busy || !list.trim()} onClick={importList}>Añadir a la lista</button>
+            <button className="main" disabled={busy || !list.trim()} onClick={() => void add({ text: list })}>Añadir a la lista</button>
             <label className="file">Subir CSV<input type="file" accept=".csv,.txt,text/csv,text/plain" onChange={async (e) => {
               const f = e.target.files?.[0];
               if (f) setList(await readFile(f));
               e.target.value = '';
             }} /></label>
           </div>
+          </>}
           {note}
           {problems.length > 0 && <ul className="problems">{problems.map((p, i) => <li key={i}>{p}</li>)}</ul>}
         </Sheet>
       )}
 
       {sheet === 'settings' && (
-        <Sheet title="Ajustes de la fiesta" onClose={() => setSheet(null)}>
-          {sent && <p className="hint">Las entradas ya enviadas llevan los datos de ese momento. Si cambias la fecha o el lugar, avisa a tu gente: su QR sigue valiendo para la fecha nueva.</p>}
-          <PartyForm party={party} onSaved={() => { void run(async () => {}, 'Cambios guardados.'); setSheet(null); }} />
-          <form className="part" onSubmit={(e) => { e.preventDefault(); void run(() => api('/api/send', { eventId: id, test: testTo }), `Prueba enviada a ${testTo}. Su QR no vale para entrar.`); }}>
-            <label>Ver cómo queda la entrada<input type="email" required placeholder="Tu correo" value={testTo} onChange={(e) => setTestTo(e.target.value)} /></label>
-            <button disabled={busy}>Enviarme una prueba</button>
-          </form>
-          {note}
-          <div className="part danger">
-            <a href={`/api/export?event=${id}`} download>Descargar lista en CSV</a>
-            <button className="link" onClick={() => danger('reset')}>Poner todas las entradas sin usar</button>
-            <button className="link bad" onClick={() => danger('delete')}>Borrar la fiesta y sus datos</button>
-          </div>
-        </Sheet>
+        <PartySettings party={party} onClose={() => setSheet(null)} onSaved={() => void run(async () => {}, 'Cambios guardados.')} onDeleted={() => { location.href = '/panel'; }} />
       )}
 
       {current && <PersonSheet key={current.id} p={current} eventId={id} dated={!!party.starts} busy={busy || !!progress} run={run} note={note} onClose={() => setOpenId(null)} />}
@@ -286,7 +271,7 @@ function PersonSheet({ p, eventId, dated, busy, run, note, onClose }: {
         <button disabled={busy || !changed}>Guardar cambios</button>
       </form>
       <div className="part danger">
-        <button className="link bad" disabled={busy} onClick={async () => { if (confirm(`¿Borrar a ${p.name}? Su QR dejará de valer.`) && (await run(() => api('/api/attendees', { id: p.id }, 'DELETE'), 'Persona borrada.'))) onClose(); }}>Borrar persona</button>
+        <button className="link bad" disabled={busy} onClick={async () => { if (confirm(`¿Quitar a ${p.name} de esta fiesta? Su QR dejará de valer. Seguirá en tu registro.`) && (await run(() => api('/api/attendees', { id: p.id }, 'DELETE'), 'Persona quitada de la fiesta.'))) onClose(); }}>Quitar de esta fiesta</button>
       </div>
     </Sheet>
   );

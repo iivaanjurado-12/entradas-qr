@@ -65,10 +65,35 @@ ALTER TABLE attendees DROP CONSTRAINT IF EXISTS attendees_dni_key;
 CREATE UNIQUE INDEX IF NOT EXISTS attendees_event_dni ON attendees (event_id, dni);
 `;
 
+// Versión 3: registro de personas. Sobrevive a las fiestas: al borrar una, su asistencia pasa a history.
+const V3 = `
+CREATE TABLE IF NOT EXISTS people (
+  id          SERIAL PRIMARY KEY,
+  dni         TEXT NOT NULL UNIQUE,
+  name        TEXT NOT NULL,
+  email       TEXT NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS history (
+  id          SERIAL PRIMARY KEY,
+  person_id   INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  party       TEXT NOT NULL,
+  starts_at   TIMESTAMPTZ,
+  entered_at  TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS history_person ON history (person_id);
+ALTER TABLE attendees ADD COLUMN IF NOT EXISTS person_id INTEGER REFERENCES people(id) ON DELETE CASCADE;
+CREATE INDEX IF NOT EXISTS attendees_person ON attendees (person_id);
+INSERT INTO people (dni, name, email, created_at)
+  SELECT DISTINCT ON (dni) dni, name, email, min(created_at) OVER (PARTITION BY dni) FROM attendees ORDER BY dni, id DESC
+  ON CONFLICT (dni) DO NOTHING;
+UPDATE attendees a SET person_id = p.id FROM people p WHERE p.dni = a.dni AND a.person_id IS NULL;
+`;
+
 /** Crea o actualiza las tablas. Todo va en una transacción: o se aplica entero o nada. */
 async function migrate(pool: Pool) {
-  const { rows } = await pool.query(`SELECT to_regclass('events') IS NOT NULL AS done`);
-  if (!rows[0].done) await pool.query(V1 + V2);
+  const { rows } = await pool.query(`SELECT to_regclass('people') IS NOT NULL AS done`);
+  if (!rows[0].done) await pool.query(V1 + V2 + V3);
 }
 
 const g = globalThis as unknown as { pool?: Pool; ready?: Promise<unknown> };
@@ -93,6 +118,7 @@ export async function q<T extends QueryResultRow>(text: string, params: unknown[
 export type Attendee = {
   id: number;
   event_id: number;
+  person_id: number | null;
   name: string;
   dni: string;
   email: string;

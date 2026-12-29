@@ -40,10 +40,19 @@ form { display: grid; gap: 16px; }
 .cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .cover span { display: flex; align-items: flex-end; height: 100%; padding: 8cqw; font-stretch: 125%; font-weight: 900; font-size: 15cqw; line-height: .92; letter-spacing: -.03em; overflow-wrap: anywhere; }
 
-.new { width: 100%; margin: 14px 0 22px; }
+.new { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0 22px; }
+.btn { display: grid; place-items: center; font-weight: 600; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 11px 18px; min-height: 48px; text-decoration: none; }
+.new + .notice { margin: 0 0 18px; }
+.top { margin: 12px 0 8px; }
+.find { margin: 18px 0 8px; }
 .grid { display: grid; gap: 14px; }
 .wide > h2 { margin: 36px 0 14px; }
-.card { display: grid; grid-template-columns: 124px 1fr; gap: 16px; align-items: center; padding: 10px; background: var(--card); border-radius: 16px; text-decoration: none; }
+.card { display: grid; grid-template-columns: 124px 1fr; gap: 16px; align-items: center; padding: 10px; background: var(--card); border-radius: 16px; position: relative; }
+.card h3 a { text-decoration: none; }
+.card h3 a::after { content: ''; position: absolute; inset: 0; border-radius: 16px; }
+.card h3 a:focus-visible { outline: 0; }
+.card h3 a:focus-visible::after { outline: 3px solid var(--text); }
+.card .link { position: relative; z-index: 1; margin-top: 2px; padding-right: 20px; }
 .card h3 { font-stretch: 112%; font-weight: 800; font-size: 21px; line-height: 1.1; overflow-wrap: anywhere; }
 .card p { color: var(--soft); margin-top: 8px; font-size: 15px; }
 .card .nums b { color: var(--text); font-size: 19px; }
@@ -80,6 +89,16 @@ form { display: grid; gap: 16px; }
 .sheet-in { display: grid; gap: 16px; padding: 14px 18px calc(28px + env(safe-area-inset-bottom)); }
 .sheet header { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .sheet h2 { overflow-wrap: anywhere; }
+.seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; background: #0b0b0d; border-radius: 12px; }
+.seg button { border: 0; background: none; min-height: 44px; padding: 8px; }
+.seg button[aria-pressed=true] { background: var(--text); color: var(--bg); }
+.checks { max-height: 44dvh; overflow: auto; border-block: 1px solid var(--line); }
+.checks label { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 2px; color: var(--text); font-size: 16px; border-bottom: 1px solid var(--line); content-visibility: auto; contain-intrinsic-size: auto 60px; }
+.checks input { width: 24px; height: 24px; min-height: 0; margin: 0; flex-shrink: 0; accent-color: var(--c); }
+.checks span { display: grid; min-width: 0; overflow-wrap: anywhere; } .checks small { color: var(--soft); font-size: 15px; }
+.visits { list-style: none; margin: 0; padding: 0; }
+.visits li { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 10px 0; border-top: 1px solid var(--line); }
+.visits li > span:first-child { display: grid; min-width: 0; color: var(--soft); } .visits b { color: var(--text); overflow-wrap: anywhere; }
 .part { border-top: 1px solid var(--line); padding-top: 18px; }
 .danger { display: grid; justify-items: start; gap: 4px; }
 .danger > a { min-height: 44px; display: flex; align-items: center; }
@@ -138,7 +157,7 @@ form { display: grid; gap: 16px; }
 .actions button:not(.main) { background: rgb(0 0 0 / .28); border-color: rgb(255 255 255 / .5); color: #fff; }
 
 @media (min-width: 720px) {
-  .new { width: auto; }
+  .new { grid-template-columns: auto auto; justify-content: start; }
   .grid { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 20px; }
   .card { grid-template-columns: 1fr; align-content: start; align-items: start; gap: 14px; padding: 12px 12px 18px; }
   .card-in { padding: 0 4px; }
