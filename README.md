@@ -34,7 +34,7 @@ Escanea `demo-qr.png` con la webcam, por ejemplo abriéndolo en el móvil. La pr
 
 5. Añade también **una** de las dos formas de envío:
    - **Resend:** `RESEND_API_KEY`. Antes hay que verificar el dominio en Resend.
-   - **Gmail:** `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=465`, `SMTP_USER` con tu correo y `SMTP_PASS` con una *contraseña de aplicación* de Google, no la normal. En `MAIL_FROM` pon esa misma cuenta.
+   - **Gmail:** `SMTP_USER` con tu correo y `SMTP_PASS` con una *contraseña de aplicación* de Google, no la normal. En `MAIL_FROM` pon esa misma cuenta.
 6. Vuelve a desplegar (**Redeploy**) para que coja las variables.
 
 ## Antes del evento

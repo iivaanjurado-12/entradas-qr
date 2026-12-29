@@ -1,5 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import nodemailer from 'nodemailer';
+import nodemailer, { type SendMailOptions } from 'nodemailer';
 import QRCode from 'qrcode';
 import type { EventInfo } from './db';
 
@@ -55,10 +55,32 @@ ${ev.message ? `<tr><td style="padding:0 24px 18px;font-size:15px;line-height:1.
     return;
   }
 
-  const { SMTP_HOST: host, SMTP_USER: user, SMTP_PASS: pass } = process.env;
+  await sendSmtp({ from, to: { name: to.name, address: to.email }, subject, html, text, attachments: [{ filename: 'entrada-qr.png', content: png, cid: 'qr' }] });
+}
+
+async function sendSmtp(message: SendMailOptions) {
+  const env = (k: string) => (process.env[k] ?? '').trim();
+  const user = env('SMTP_USER');
+  // Con una cuenta de Gmail, el servidor y el puerto se ponen solos.
+  const gmail = /@(gmail|googlemail)\.com$/i.test(user);
+  const host = gmail ? 'smtp.gmail.com' : env('SMTP_HOST');
+  const pass = gmail ? env('SMTP_PASS').replace(/\s/g, '') : env('SMTP_PASS');
   if (!host || !user || !pass) throw new Error('Falta configurar RESEND_API_KEY o los datos SMTP');
-  const port = Number(process.env.SMTP_PORT || 465);
-  await nodemailer
-    .createTransport({ host, port, secure: port === 465, requireTLS: port === 587, auth: { user, pass }, connectionTimeout: 15_000, socketTimeout: 20_000 })
-    .sendMail({ from, to: { name: to.name, address: to.email }, subject, html, text, attachments: [{ filename: 'entrada-qr.png', content: png, cid: 'qr' }] });
+
+  const ports = gmail ? [465, 587] : [Number(env('SMTP_PORT')) || 465];
+  for (const [i, port] of ports.entries()) {
+    try {
+      await nodemailer
+        .createTransport({ host, port, secure: port === 465, requireTLS: port === 587, auth: { user, pass }, connectionTimeout: 10_000, socketTimeout: 20_000 })
+        .sendMail(message);
+      return;
+    } catch (e) {
+      const { code, command, message: detail } = e as { code?: string; command?: string; message: string };
+      console.error('SMTP', { host, port, code, command });
+      if (code === 'EAUTH') throw new Error('El correo no acepta el usuario o la contraseña. Con Gmail, SMTP_PASS debe ser una contraseña de aplicación.');
+      // Solo se prueba el otro puerto si no se llegó a conectar: así nunca se duplica un correo.
+      if (command === 'CONN' && i < ports.length - 1) continue;
+      throw new Error(command === 'CONN' ? `No se puede conectar con ${host}:${port} (${detail})` : detail);
+    }
+  }
 }
