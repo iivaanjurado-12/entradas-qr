@@ -1,4 +1,5 @@
 'use client';
+import { LogIn } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/client';
 
@@ -29,7 +30,7 @@ export default function Enter() {
       {error ? <form><p className="error" role="alert">{error}</p></form> : (
         <form onSubmit={(e) => { e.preventDefault(); void enter(); }}>
           <p>Este enlace es personal. No lo compartas.</p>
-          <button className="main" disabled={state !== 'ready'}>{state === 'busy' ? 'Entrando…' : 'Entrar'}</button>
+          <button className="main" disabled={state !== 'ready'}><LogIn />{state === 'busy' ? 'Entrando…' : 'Entrar'}</button>
         </form>
       )}
     </main>

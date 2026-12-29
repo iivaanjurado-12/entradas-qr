@@ -1,4 +1,5 @@
 'use client';
+import { Square } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/client';
 
@@ -46,7 +47,7 @@ export function Sending({ sender: { progress: p, stop } }: { sender: ReturnType<
   return p && (
     <>
       <span role="status">Enviando {p.done} de {p.total}{p.failed ? ` (${p.failed} con error)` : ''}. No cierres esta página.</span>
-      <button onClick={stop}>Parar</button>
+      <button onClick={stop}><Square />Parar</button>
     </>
   );
 }

@@ -1,4 +1,5 @@
 'use client';
+import { UserPlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/client';
 import type { Known } from '@/lib/registry';
@@ -38,7 +39,7 @@ export default function PickPeople({ already, busy, onAdd }: { already: Set<stri
         ))}
       </div>
       <button className="main" disabled={busy || !picked.size} onClick={() => onAdd([...picked])}>
-        {picked.size ? `Añadir ${picked.size} ${picked.size === 1 ? 'persona' : 'personas'}` : 'Elige a quién añadir'}
+        <UserPlus />{picked.size ? `Añadir ${picked.size} ${picked.size === 1 ? 'persona' : 'personas'}` : 'Elige a quién añadir'}
       </button>
     </>
   );

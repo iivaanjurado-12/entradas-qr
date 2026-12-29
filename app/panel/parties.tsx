@@ -1,4 +1,5 @@
 'use client';
+import { CalendarDays, KeyRound, LogOut, MapPin, Plus, ScanQrCode, Settings, Trash2, Users } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import Cover from '@/components/cover';
@@ -17,10 +18,11 @@ function Card({ p, owner, onOptions, onDelete }: { p: Party; owner: boolean; onO
       <div className="card-in">
         {p.open && <span className="tag">Puerta abierta</span>}
         <h3><a href={`/panel/${p.id}`}>{p.name}</a></h3>
-        <p>{p.starts ? <>{longDate(p.starts)}<br />{time(p.starts)}{p.place && `, ${p.place}`}</> : 'Falta poner la fecha'}</p>
-        <p className="nums">{p.open || p.past ? <><b>{p.inside}</b> de {p.total} dentro</> : <><b>{p.total}</b> {p.total === 1 ? 'persona' : 'personas'}{p.pending > 0 && `, ${p.pending} sin enviar`}</>}</p>
-        {owner && <><button className="link" aria-label={`Ajustes de ${p.name}`} onClick={onOptions}>Ajustes</button>
-        <button className="link bad" aria-label={`Borrar ${p.name}`} onClick={onDelete}>Borrar</button></>}
+        <p className="ico"><CalendarDays />{p.starts ? `${longDate(p.starts)}, ${time(p.starts)}` : 'Falta poner la fecha'}</p>
+        {p.place && <p className="ico"><MapPin />{p.place}</p>}
+        <p className="nums ico"><Users /><span>{p.open || p.past ? <><b>{p.inside}</b> de {p.total} dentro</> : <><b>{p.total}</b> {p.total === 1 ? 'persona' : 'personas'}{p.pending > 0 && `, ${p.pending} sin enviar`}</>}</span></p>
+        {owner && <><button className="link" aria-label={`Ajustes de ${p.name}`} onClick={onOptions}><Settings />Ajustes</button>
+        <button className="link bad" aria-label={`Borrar ${p.name}`} onClick={onDelete}><Trash2 />Borrar</button></>}
       </div>
     </article>
   );
@@ -42,14 +44,14 @@ export default function Parties({ me, parties }: { me: Me; parties: Party[] }) {
       <header className="bar">
         <h1 className="display">Tus fiestas</h1>
         <nav>
-          {can(me, 'scan') && <a href="/puerta">Escáner</a>}
-          <button className="link" onClick={() => api('/api/logout').finally(() => { location.href = me.owner ? '/login?a=panel' : '/login'; })}>Salir</button>
+          {can(me, 'scan') && <a href="/puerta"><ScanQrCode />Escáner</a>}
+          <button className="link" aria-label="Salir" title="Salir" onClick={() => api('/api/logout').finally(() => { location.href = me.owner ? '/login?a=panel' : '/login'; })}><LogOut /></button>
         </nav>
       </header>
       {me.owner && <div className="new">
-        <button className="main" onClick={() => setCreating(true)}>Crear fiesta</button>
-        <a className="btn" href="/panel/personas">Personas</a>
-        <a className="btn" href="/panel/accesos">Accesos</a>
+        <button className="main" onClick={() => setCreating(true)}><Plus />Crear fiesta</button>
+        <a className="btn" href="/panel/personas"><Users />Personas</a>
+        <a className="btn" href="/panel/accesos"><KeyRound />Accesos</a>
       </div>}
       {msg && <p className="notice" role="status">{msg}</p>}
       {parties.length === 0 && <p className="empty">{me.owner ? 'Crea tu primera fiesta: ponle cartel, fecha y lista, y envía las entradas.' : 'No tienes ninguna fiesta asignada.'}</p>}

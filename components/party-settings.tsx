@@ -1,4 +1,5 @@
 'use client';
+import { Download, Mail, RotateCcw, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import PartyForm from '@/components/party-form';
 import Sheet from '@/components/sheet';
@@ -44,14 +45,14 @@ export default function PartySettings({ party, onClose, onSaved, onDeleted }: { 
       {party.starts && (
         <form className="part" onSubmit={(e) => { e.preventDefault(); void run(() => api('/api/send', { eventId: party.id, test: testTo }), `Prueba enviada a ${testTo}. Su QR no vale para entrar.`); }}>
           <label>Ver cómo queda la entrada<input type="email" required placeholder="Tu correo" value={testTo} onChange={(e) => setTestTo(e.target.value)} /></label>
-          <button disabled={busy}>Enviarme una prueba</button>
+          <button disabled={busy}><Mail />Enviarme una prueba</button>
         </form>
       )}
       {msg && <p className={msg.bad ? 'error' : 'notice'} role="status">{msg.text}</p>}
       <div className="part danger">
-        <a href={`/api/export?event=${party.id}`} download>Descargar lista en CSV</a>
-        <button className="link" disabled={busy} onClick={reset}>Poner todas las entradas sin usar</button>
-        <button className="link bad" disabled={busy} onClick={remove}>Borrar la fiesta</button>
+        <a href={`/api/export?event=${party.id}`} download><Download />Descargar lista en CSV</a>
+        <button className="link" disabled={busy} onClick={reset}><RotateCcw />Poner todas las entradas sin usar</button>
+        <button className="link bad" disabled={busy} onClick={remove}><Trash2 />Borrar la fiesta</button>
       </div>
     </Sheet>
   );

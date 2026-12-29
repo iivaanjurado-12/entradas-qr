@@ -137,8 +137,8 @@ form { display: grid; gap: 16px; }
 .door { max-width: 560px; }
 .now { display: grid; grid-template-columns: 44px 1fr auto; gap: 12px; align-items: center; background: var(--c); color: var(--ink); border-radius: 14px; padding: 8px 14px 8px 8px; }
 .now .cover { border-radius: 7px; }
-.now .cover span { font-size: 0; }
-.now > div:nth-child(2) { display: grid; min-width: 0; line-height: 1.25; }
+.now.bare { grid-template-columns: 1fr auto; padding-left: 14px; }
+.now > div:not(.cover) { display: grid; min-width: 0; line-height: 1.25; }
 .now > div b { font-weight: 800; font-size: 18px; overflow-wrap: anywhere; }
 .now p { font-variant-numeric: tabular-nums; } .now p b { font-size: 26px; font-weight: 850; }
 .cam { position: relative; margin-top: 12px; height: 54dvh; background: #000; border-radius: 16px; overflow: hidden; }
@@ -194,3 +194,19 @@ form { display: grid; gap: 16px; }
   .sheet { margin: auto; border-radius: 20px; }
 }
 .sheet-in > .notice, .sheet-in > .error { position: sticky; top: 10px; z-index: 2; }
+
+/* Iconos de línea, a una tinta: siempre el color del texto que acompañan */
+.lucide { width: 20px; height: 20px; flex-shrink: 0; stroke-width: 2; }
+button, .btn, .file, .bar a, .danger > a { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.bar a { min-height: 44px; }
+.ico { display: flex; align-items: flex-start; gap: 8px; }
+.ico .lucide { width: 17px; height: 17px; margin-top: 3px; }
+.card .ico + .ico { margin-top: 4px; }
+.card .link { margin-right: 18px; padding-right: 0; }
+.card .link .lucide, .visits .link .lucide { width: 17px; height: 17px; }
+.st { display: inline-flex; align-items: center; gap: 6px; } .st .lucide { width: 16px; height: 16px; }
+.can { display: flex; gap: 12px; margin-top: 4px; } .can .lucide { width: 18px; height: 18px; }
+.perms label > .lucide { margin-left: auto; color: var(--soft); }
+.drop span { display: grid; justify-items: center; gap: 8px; } .drop .lucide { width: 30px; height: 30px; }
+.result .big { width: 76px; height: 76px; }
+input[type=search] { padding-left: 44px; background: #0b0b0d url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23aeadb3' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-4-4'/%3E%3C/svg%3E") 13px center / 20px no-repeat; -webkit-appearance: none; appearance: none; }

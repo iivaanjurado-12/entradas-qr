@@ -1,4 +1,5 @@
 'use client';
+import { Check, ImagePlus, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '@/lib/client';
 import type { Party } from '@/lib/events';
@@ -82,7 +83,7 @@ export default function PartyForm({ party, onSaved }: { party?: Party; onSaved: 
       <div className="poster-pick">
         <label className="drop" style={{ borderColor: v.color }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          {shown ? <img src={shown} alt="Cartel elegido" /> : <span>Subir cartel</span>}
+          {shown ? <img src={shown} alt="Cartel elegido" /> : <span><ImagePlus />Subir cartel</span>}
           <input type="file" accept="image/*" onChange={async (e) => {
             const f = e.target.files?.[0];
             e.target.value = '';
@@ -120,7 +121,7 @@ export default function PartyForm({ party, onSaved }: { party?: Party; onSaved: 
       <label>Lugar<input value={v.place} onChange={set('place')} maxLength={160} /></label>
       <label>Mensaje para la entrada (opcional)<textarea rows={3} value={v.message} onChange={set('message')} maxLength={1500} /></label>
       {error && <p className="error" role="alert">{error}</p>}
-      <button className="main" disabled={busy}>{busy ? 'Guardando…' : party ? 'Guardar cambios' : 'Crear fiesta'}</button>
+      <button className="main" disabled={busy}>{party ? <Check /> : <Plus />}{busy ? 'Guardando…' : party ? 'Guardar cambios' : 'Crear fiesta'}</button>
     </form>
   );
 }

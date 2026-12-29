@@ -1,4 +1,5 @@
 'use client';
+import { ArrowLeft, Check, Copy, Eye, IdCard, Lock, LockOpen, Pencil, Plus, RefreshCw, ScanQrCode, Search, Send, Share2, Trash2, Users, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import Sheet from '@/components/sheet';
 import type { AccessRow } from '@/app/api/accesses/route';
@@ -7,6 +8,7 @@ import { longDate } from '@/lib/dates';
 import { complete, PERMS, type Perm } from '@/lib/perms';
 
 type P = { id: number; name: string; starts: string | null; past: boolean };
+const ICON: Record<Perm, LucideIcon> = { scan: ScanQrCode, search: Search, dni: IdCard, counts: Users, view: Eye, edit: Pencil, send: Send };
 const DEFAULT: Perm[] = ['scan', 'dni'];
 const label = (p: Perm) => PERMS.find((x) => x[0] === p)![1];
 
@@ -25,16 +27,16 @@ export default function Accesses() {
 
   return (
     <main className="wide">
-      <header className="bar"><a href="/panel">Tus fiestas</a></header>
+      <header className="bar"><a href="/panel"><ArrowLeft />Tus fiestas</a></header>
       <h1 className="display top">Accesos</h1>
       <p className="hint">Crea un enlace para cada persona y decide qué puede ver y hacer. Los cambios se aplican al momento.</p>
-      <div className="acts"><button className="main" onClick={() => setOpen('new')}>Crear acceso</button></div>
+      <div className="acts"><button className="main" onClick={() => setOpen('new')}><Plus />Crear acceso</button></div>
       {error && <p className="error" role="alert">{error}</p>}
       <ul className="people">
         {rows?.map((a) => (
           <li key={a.id}>
             <button onClick={() => setOpen(a)}>
-              <span className="data"><b>{a.name}</b><span>{where(a)}</span><span>{a.perms.map(label).join(', ')}</span></span>
+              <span className="data"><b>{a.name}</b><span>{where(a)}</span><span className="can">{a.perms.map((p) => { const I = ICON[p]; return <I key={p} aria-label={label(p)} role="img" />; })}</span></span>
               <span className={`st ${a.active ? 'in' : 'err'}`}>{a.active ? 'Activo' : 'Bloqueado'}</span>
             </button>
           </li>
@@ -59,8 +61,8 @@ function LinkSheet({ name, url, onClose }: { name: string; url: string; onClose:
       <p>Pásaselo solo a esa persona: quien lo tenga entra con sus permisos. <b>Cópialo ahora, no se podrá volver a ver.</b></p>
       <code className="link-box">{url}</code>
       <div className="row">
-        {share && <button className="main" onClick={() => navigator.share({ text: `Tu acceso a las fiestas, ${name}: ${url}` }).catch(() => {})}>Compartir</button>}
-        <button className={share ? '' : 'main'} onClick={() => navigator.clipboard.writeText(url).then(() => setCopied(true), () => {})}>{copied ? 'Copiado' : 'Copiar enlace'}</button>
+        {share && <button className="main" onClick={() => navigator.share({ text: `Tu acceso a las fiestas, ${name}: ${url}` }).catch(() => {})}><Share2 />Compartir</button>}
+        <button className={share ? '' : 'main'} onClick={() => navigator.clipboard.writeText(url).then(() => setCopied(true), () => {})}>{copied ? <Check /> : <Copy />}{copied ? 'Copiado' : 'Copiar enlace'}</button>
       </div>
     </Sheet>
   );
@@ -96,9 +98,10 @@ function Editor({ a, parties, onClose, onKey, onDone }: { a: AccessRow | null; p
         <label>Nombre<input value={name} onChange={(e) => setName(e.target.value)} placeholder="Pepe, puerta principal" required maxLength={40} /></label>
         <fieldset className="perms">
           <legend>Qué puede hacer</legend>
-          {PERMS.map(([p, title, sub]) => (
-            <label key={p}><input type="checkbox" checked={perms.includes(p)} onChange={() => flip(p)} /><span>{title}<small>{sub}</small></span></label>
-          ))}
+          {PERMS.map(([p, title, sub]) => {
+            const I = ICON[p];
+            return <label key={p}><input type="checkbox" checked={perms.includes(p)} onChange={() => flip(p)} /><span>{title}<small>{sub}</small></span><I /></label>;
+          })}
         </fieldset>
         <fieldset className="perms">
           <legend>En qué fiestas</legend>
@@ -108,13 +111,13 @@ function Editor({ a, parties, onClose, onKey, onDone }: { a: AccessRow | null; p
           ))}
         </fieldset>
         {error && <p className="error" role="alert">{error}</p>}
-        <button className="main" disabled={busy}>{a ? 'Guardar cambios' : 'Crear y ver enlace'}</button>
+        <button className="main" disabled={busy}>{a ? <Check /> : <Plus />}{a ? 'Guardar cambios' : 'Crear y ver enlace'}</button>
       </form>
       {a && (
         <div className="part danger">
-          <button className="link" disabled={busy} onClick={() => confirm(`Se creará un enlace nuevo para ${a.name} y el anterior dejará de valer. ¿Seguimos?`) && post({ id: a.id, renew: true })}>Crear enlace nuevo</button>
-          <button className="link" disabled={busy} onClick={() => post({ id: a.id, active: !a.active })}>{a.active ? 'Bloquear acceso' : 'Desbloquear acceso'}</button>
-          <button className="link bad" disabled={busy} onClick={() => confirm(`¿Borrar el acceso de ${a.name}?`) && run(() => api('/api/accesses', { id: a.id }, 'DELETE'))}>Borrar acceso</button>
+          <button className="link" disabled={busy} onClick={() => confirm(`Se creará un enlace nuevo para ${a.name} y el anterior dejará de valer. ¿Seguimos?`) && post({ id: a.id, renew: true })}><RefreshCw />Crear enlace nuevo</button>
+          <button className="link" disabled={busy} onClick={() => post({ id: a.id, active: !a.active })}>{a.active ? <Lock /> : <LockOpen />}{a.active ? 'Bloquear acceso' : 'Desbloquear acceso'}</button>
+          <button className="link bad" disabled={busy} onClick={() => confirm(`¿Borrar el acceso de ${a.name}?`) && run(() => api('/api/accesses', { id: a.id }, 'DELETE'))}><Trash2 />Borrar acceso</button>
         </div>
       )}
     </Sheet>

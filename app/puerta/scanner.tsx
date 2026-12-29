@@ -1,4 +1,5 @@
 'use client';
+import { ArrowRight, Ban, CalendarX, Camera, Check, CircleCheck, CircleX, History, LayoutGrid, LogOut, RefreshCw, UserCheck, UserX, WifiOff, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
 import Cover from '@/components/cover';
@@ -18,6 +19,8 @@ type View =
 type Found = { id: number; name: string; dni: string; usedAt: string | null; cancelled: boolean; party: string; open: boolean; starts: string | null };
 
 const TITLE: Record<Result, string> = { valid: 'VÁLIDA', used: 'YA USADA', cancelled: 'ANULADA', unknown: 'NO EXISTE', other: 'OTRA FIESTA', date: 'NO ES HOY' };
+
+const ICON: Record<Result, LucideIcon> = { valid: CircleCheck, used: History, cancelled: Ban, unknown: CircleX, other: CalendarX, date: CalendarX };
 
 let audio: AudioContext | undefined;
 function signal(ok: boolean) {
@@ -215,14 +218,14 @@ export default function Scanner({ me }: { me: Me }) {
       <header className="bar">
         <strong>{me.name}</strong>
         <nav>
-          {can(me, 'view') && <a href="/panel">Panel</a>}
-          <button className="link" onClick={() => api('/api/logout').finally(() => { location.href = '/login'; })}>Salir</button>
+          {can(me, 'view') && <a href="/panel"><LayoutGrid />Panel</a>}
+          <button className="link" onClick={() => api('/api/logout').finally(() => { location.href = '/login'; })}><LogOut />Salir</button>
         </nav>
       </header>
 
       {party ? (
-        <div className="now">
-          <Cover party={party} />
+        <div className={`now ${party.has_poster ? '' : 'bare'}`}>
+          {party.has_poster && <Cover party={party} />}
           <div><b>{party.name}</b><span>{party.starts && party.ends && `${time(party.starts)} a ${time(party.ends)}`}</span></div>
           {party.inside !== null && <p><b>{party.inside}</b> de {party.total}</p>}
         </div>
@@ -247,7 +250,7 @@ export default function Scanner({ me }: { me: Me }) {
         {camera !== 'on' && (
           <div className="cam-off">
             <button className="main" onClick={startCamera} disabled={camera === 'starting'}>
-              {camera === 'starting' ? 'Abriendo cámara…' : 'Activar cámara'}
+              <Camera />{camera === 'starting' ? 'Abriendo cámara…' : 'Activar cámara'}
             </button>
             {cameraError ? <p className="error" role="alert">{cameraError}</p> : <p>Si usas un lector USB o Bluetooth, escanea directamente.</p>}
           </div>
@@ -259,7 +262,7 @@ export default function Scanner({ me }: { me: Me }) {
       {can(me, 'search') && <section className="manual">
         <label>
           Buscar sin QR
-          <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Nombre o DNI" autoComplete="off" />
+          <input type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder="Nombre o DNI" autoComplete="off" />
         </label>
         {found && (found.length === 0 ? <p>No hay nadie con ese nombre o DNI.</p> : (
           <ul>
@@ -267,7 +270,7 @@ export default function Scanner({ me }: { me: Me }) {
               <li key={p.id}>
                 <div><b>{p.name}</b><span>{p.dni}</span><span>{p.party}{!p.open && p.starts && `, ${longDate(p.starts).toLowerCase()}`}</span></div>
                 {p.cancelled ? <em>Anulada</em> : p.usedAt ? <em>Entró {hour(p.usedAt)}</em> : !p.open || (eventId && p.party !== party?.name) ? <em className="no">No es hoy aquí</em> : (
-                  <button onClick={(e) => { e.currentTarget.blur(); void check({ id: p.id }); }}>Dar entrada</button>
+                  <button onClick={(e) => { e.currentTarget.blur(); void check({ id: p.id }); }}><UserCheck />Dar entrada</button>
                 )}
               </li>
             ))}
@@ -280,16 +283,17 @@ export default function Scanner({ me }: { me: Me }) {
           {view.kind === 'checking' && <h1>Comprobando…</h1>}
           {view.kind === 'offline' && (
             <>
-              <h1>SIN CONEXIÓN</h1>
+              <WifiOff className="big" /><h1>SIN CONEXIÓN</h1>
               <p>No se ha podido comprobar. No dejes pasar todavía.</p>
               <div className="actions">
-                <button className="main" onClick={() => check(view.key, view.scanId)}>Volver a comprobar</button>
+                <button className="main" onClick={() => check(view.key, view.scanId)}><RefreshCw />Volver a comprobar</button>
                 <button onClick={next}>Cancelar</button>
               </div>
             </>
           )}
           {view.kind === 'result' && (
             <>
+              {(() => { const I = ICON[view.result]; return <I className="big" />; })()}
               <h1>{TITLE[view.result]}</h1>
               {view.person && (
                 <div className="id">
@@ -311,9 +315,9 @@ export default function Scanner({ me }: { me: Me }) {
               {view.result === 'unknown' && <p>Este QR es falso o ya no vale.</p>}
               {notice && <p><b>{notice}</b></p>}
               <div className="actions">
-                <button className="main" onClick={next}>{view.result === 'valid' ? 'Coincide, siguiente' : 'Siguiente'}</button>
+                <button className="main" onClick={next}>{view.result === 'valid' ? <Check /> : <ArrowRight />}{view.result === 'valid' ? 'Coincide, siguiente' : 'Siguiente'}</button>
                 {view.result === 'valid' && view.person && (
-                  <button onClick={() => reject(view.person!, view.scanId)}>El DNI no coincide</button>
+                  <button onClick={() => reject(view.person!, view.scanId)}><UserX />El DNI no coincide</button>
                 )}
               </div>
             </>

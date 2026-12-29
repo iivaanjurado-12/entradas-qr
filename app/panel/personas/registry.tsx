@@ -1,6 +1,8 @@
 'use client';
+import { ArrowLeft, CalendarPlus, Check, Download, Send, Trash2, UserMinus, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Sending, useSender } from '@/components/sender';
+import Status from '@/components/status';
 import Sheet from '@/components/sheet';
 import { api } from '@/lib/client';
 import { longDate } from '@/lib/dates';
@@ -89,8 +91,8 @@ export default function Registry() {
   return (
     <main className={`wide ${picked.size || sender.progress ? 'with-dock' : ''}`}>
       <header className="bar">
-        <a href="/panel">Tus fiestas</a>
-        <nav>{people.length > 0 && <a href="/api/export?people=1" download>Descargar CSV</a>}</nav>
+        <a href="/panel"><ArrowLeft />Tus fiestas</a>
+        <nav>{people.length > 0 && <a href="/api/export?people=1" download><Download />Descargar CSV</a>}</nav>
       </header>
       <h1 className="display top">Personas</h1>
       <p className="hint">{howMany(people.length)} en tu registro. Se guardan aunque borres la fiesta.</p>
@@ -124,13 +126,13 @@ export default function Registry() {
       <ul className="people picking">
         {shown.map((p) => {
           const t = p.tickets.find((x) => x.event === party);
-          const [label, cls] = t ? status(t) : [`${p.parties} ${p.parties === 1 ? 'fiesta' : 'fiestas'}`, ''];
+          const [label, cls] = t ? status(t) : [`${p.parties} ${p.parties === 1 ? 'fiesta' : 'fiestas'}`, 'none'];
           return (
             <li key={p.id}>
               <input type="checkbox" aria-label={`Elegir a ${p.name}`} checked={picked.has(p.id)} onChange={(e) => toggle([p.id], e.target.checked)} />
               <button onClick={() => { setMsg(null); setOpenId(p.id); }}>
                 <span className="data"><b>{p.name}</b><span>{p.dni}</span></span>
-                <span className={`st ${cls}`}>{label}</span>
+                <Status cls={cls} label={label} />
               </button>
             </li>
           );
@@ -141,9 +143,9 @@ export default function Registry() {
 
       {sender.progress ? <div className="dock"><Sending sender={sender} /></div> : picked.size > 0 && (
         <div className="dock">
-          <span>{picked.size} {picked.size === 1 ? 'elegida' : 'elegidas'} <button className="link" onClick={() => setPicked(new Set())}>Quitar</button></span>
-          <button onClick={() => setSheet('add')}>Añadir a fiesta</button>
-          <button className="main" onClick={() => setSheet('send')}>Enviar entrada</button>
+          <span>{picked.size} {picked.size === 1 ? 'elegida' : 'elegidas'} <button className="link" onClick={() => setPicked(new Set())}><X />Quitar</button></span>
+          <button onClick={() => setSheet('add')}><CalendarPlus />Añadir a fiesta</button>
+          <button className="main" onClick={() => setSheet('send')}><Send />Enviar entrada</button>
         </div>
       )}
 
@@ -186,10 +188,10 @@ function SendSheet({ chosen, parties, initial, onClose, onSend }: {
       {party && !party.starts && <p className="error">Esa fiesta no tiene fecha. Ponla en sus ajustes para poder enviar.</p>}
       {party?.starts && (
         <>
-          {pending.length > 0 && <button className="main" onClick={() => onSend(id, pending.map((t) => t.id), true)}>Enviar a {pending.length} que no la {pending.length === 1 ? 'tiene' : 'tienen'}</button>}
+          {pending.length > 0 && <button className="main" onClick={() => onSend(id, pending.map((t) => t.id), true)}><Send />Enviar a {pending.length} que no la {pending.length === 1 ? 'tiene' : 'tienen'}</button>}
           {sent.length > 0 && (
             <div className="again">
-              <button onClick={() => confirm(`Se enviará un QR nuevo a ${howMany(sent.length)} y el que tenían dejará de valer. ¿Seguimos?`) && onSend(id, sent.map((t) => t.id), false)}>Volver a enviar a {sent.length} que ya la {sent.length === 1 ? 'tiene' : 'tienen'}</button>
+              <button onClick={() => confirm(`Se enviará un QR nuevo a ${howMany(sent.length)} y el que tenían dejará de valer. ¿Seguimos?`) && onSend(id, sent.map((t) => t.id), false)}><Send />Volver a enviar a {sent.length} que ya la {sent.length === 1 ? 'tiene' : 'tienen'}</button>
               <p className="hint">Reciben un QR nuevo y el anterior deja de valer.</p>
             </div>
           )}
@@ -238,7 +240,7 @@ function PersonFile({ p, parties, sender, reload, onClose, onDeleted }: {
         <label>DNI<input value={v.dni} onChange={(e) => setV({ ...v, dni: e.target.value })} required /></label>
         <label>Correo<input type="email" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} required /></label>
         {renews && <p className="hint">Al cambiar el correo, los QR que tenía dejan de valer. Tendrás que enviarle la entrada otra vez.</p>}
-        <button className={changed ? 'main' : ''} disabled={locked || !changed}>Guardar datos</button>
+        <button className={changed ? 'main' : ''} disabled={locked || !changed}><Check />Guardar datos</button>
       </form>
 
       <section className="part">
@@ -246,22 +248,22 @@ function PersonFile({ p, parties, sender, reload, onClose, onDeleted }: {
         <ul className="visits">
           {mine.map((x) => {
             const t = p.tickets.find((y) => y.event === x.id)!;
-            const [label, cls] = x.past && !t.used && !t.cancelled ? ['No entró', ''] : status(t);
+            const [label, cls] = x.past && !t.used && !t.cancelled ? ['No entró', 'none'] : status(t);
             return (
               <li key={x.id}>
-                <span><b>{x.name}</b>{x.starts ? longDate(x.starts) : 'Sin fecha'}<span className={`st ${cls}`}>{label}</span></span>
+                <span><b>{x.name}</b>{x.starts ? longDate(x.starts) : 'Sin fecha'}<Status cls={cls} label={label} /></span>
                 {!x.past && (
                   <span className="do">
                     {!t.used && !t.cancelled && x.starts && (
-                      <button disabled={locked} onClick={() => (!t.sent || confirm(`Se enviará un QR nuevo a ${p.email} y el anterior dejará de valer. ¿Seguimos?`)) && run(() => api('/api/send', { eventId: x.id, id: t.id }), `Entrada de ${x.name} enviada a ${p.email}.`)}>{t.sent ? 'Volver a enviar' : 'Enviar'}</button>
+                      <button disabled={locked} onClick={() => (!t.sent || confirm(`Se enviará un QR nuevo a ${p.email} y el anterior dejará de valer. ¿Seguimos?`)) && run(() => api('/api/send', { eventId: x.id, id: t.id }), `Entrada de ${x.name} enviada a ${p.email}.`)}><Send />{t.sent ? 'Volver a enviar' : 'Enviar'}</button>
                     )}
-                    <button className="link bad" disabled={locked} aria-label={`Quitar de ${x.name}`} onClick={() => confirm(`¿Quitar a ${p.name} de ${x.name}? Su QR dejará de valer.`) && run(() => api('/api/attendees', { id: t.id }, 'DELETE'), `Quitada de ${x.name}.`)}>Quitar</button>
+                    <button className="link bad" disabled={locked} aria-label={`Quitar de ${x.name}`} onClick={() => confirm(`¿Quitar a ${p.name} de ${x.name}? Su QR dejará de valer.`) && run(() => api('/api/attendees', { id: t.id }, 'DELETE'), `Quitada de ${x.name}.`)}><UserMinus />Quitar</button>
                   </span>
                 )}
               </li>
             );
           })}
-          {gone.map((x, i) => <li key={`g${i}`}><span><b>{x.party}</b>{x.starts ? longDate(x.starts) : 'Sin fecha'}, fiesta borrada<span className={`st ${x.entered_at ? 'in' : ''}`}>{x.entered_at ? 'Entró' : 'No entró'}</span></span></li>)}
+          {gone.map((x, i) => <li key={`g${i}`}><span><b>{x.party}</b>{x.starts ? longDate(x.starts) : 'Sin fecha'}, fiesta borrada<Status cls={x.entered_at ? 'in' : 'none'} label={x.entered_at ? 'Entró' : 'No entró'} /></span></li>)}
           {!mine.length && !gone.length && <li>No está en ninguna fiesta.</li>}
         </ul>
         {free.length > 0 && (
@@ -280,7 +282,7 @@ function PersonFile({ p, parties, sender, reload, onClose, onDeleted }: {
       <div className="part danger">
         <button className="link bad" disabled={locked} onClick={() => {
           if (confirm(`¿Borrar a ${p.name} del todo? Desaparecerá de tu registro y de todas las fiestas, y sus QR dejarán de valer. No se puede deshacer.`)) api('/api/people', { id: p.id }, 'DELETE').then(onDeleted, (e) => setMsg({ text: e.message, bad: true }));
-        }}>Borrar del registro y de todas las fiestas</button>
+        }}><Trash2 />Borrar del registro y de todas las fiestas</button>
       </div>
     </Sheet>
   );
