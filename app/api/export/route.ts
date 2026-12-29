@@ -5,8 +5,9 @@ const when = (d: string | null) => (d ? new Date(d).toLocaleString('es-ES', { ti
 // La comilla inicial evita que Excel ejecute como fórmula un texto que empiece por = + - @
 const cell = (s: string) => `"${(/^[=+\-@\t]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`;
 
-export const GET = route('admin', async () => {
-  const { rows } = await q<Attendee>('SELECT * FROM attendees ORDER BY name, id');
+export const GET = route('admin', async (_b, _s, req) => {
+  const id = Number(new URL(req.url).searchParams.get('event'));
+  const { rows } = await q<Attendee>('SELECT * FROM attendees WHERE event_id = $1 ORDER BY name, id', [Number.isInteger(id) ? id : 0]);
   const lines = [
     ['Nombre', 'DNI', 'Correo', 'Enviada', 'Entró', 'Puerta', 'Anulada'],
     ...rows.map((a) => [a.name, a.dni, a.email, when(a.sent_at), when(a.used_at), a.used_door ?? '', a.cancelled ? 'Sí' : '']),

@@ -1,16 +1,22 @@
 import { route, UserError } from '@/lib/api';
 import { cleanDni, dniOk, isEmail, newToken, parsePeople } from '@/lib/people';
-import { getEvent, q, type Attendee } from '@/lib/db';
+import { getParty } from '@/lib/events';
+import { q, type Attendee } from '@/lib/db';
 
-export const GET = route('admin', async () => {
+export const GET = route('admin', async (_b, _s, req) => {
+  const party = await getParty(Number(new URL(req.url).searchParams.get('event')));
+  if (!party) throw new UserError('Esa fiesta ya no existe', 404);
   // El código del QR no sale nunca al navegador.
   const { rows } = await q<Attendee>(
-    'SELECT id, name, dni, email, cancelled, sent_at, send_error, used_at, used_door FROM attendees ORDER BY name, id',
+    'SELECT id, name, dni, email, cancelled, sent_at, send_error, used_at, used_door FROM attendees WHERE event_id = $1 ORDER BY name, id',
+    [party.id],
   );
-  return { people: rows.map((a) => ({ ...a, dniOk: dniOk(a.dni) })), event: await getEvent() };
+  return { people: rows.map((a) => ({ ...a, dniOk: dniOk(a.dni) })), party };
 });
 
-export const POST = route<{ text: string }>('admin', async (b) => {
+export const POST = route<{ eventId: number; text: string }>('admin', async (b) => {
+  const party = await getParty(Number(b.eventId));
+  if (!party) throw new UserError('Esa fiesta ya no existe', 404);
   const { people, problems } = parsePeople(String(b.text ?? ''));
   if (people.length > 5000) throw new UserError('Máximo 5000 personas por importación');
   let added = 0;
@@ -22,15 +28,15 @@ export const POST = route<{ text: string }>('admin', async (b) => {
       return true;
     });
     const { rows } = await q<{ dni: string }>(
-      `INSERT INTO attendees (name, dni, email, token)
-       SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::text[])
-       ON CONFLICT (dni) DO NOTHING RETURNING dni`,
-      [fresh.map((p) => p.name), fresh.map((p) => p.dni), fresh.map((p) => p.email), fresh.map(newToken)],
+      `INSERT INTO attendees (event_id, name, dni, email, token)
+       SELECT $5::int, * FROM unnest($1::text[], $2::text[], $3::text[], $4::text[])
+       ON CONFLICT (event_id, dni) DO NOTHING RETURNING dni`,
+      [fresh.map((p) => p.name), fresh.map((p) => p.dni), fresh.map((p) => p.email), fresh.map(newToken), party.id],
     );
     added = rows.length;
     const done = new Set(rows.map((r) => r.dni));
     for (const p of fresh) {
-      if (!done.has(p.dni)) problems.push(`Línea ${p.line}: el DNI ${p.dni} ya estaba dado de alta. No se ha tocado.`);
+      if (!done.has(p.dni)) problems.push(`Línea ${p.line}: el DNI ${p.dni} ya estaba en esta fiesta. No se ha tocado.`);
       else if (!dniOk(p.dni)) problems.push(`Línea ${p.line}: ${p.name} importado, pero la letra de ${p.dni} no cuadra. Revísalo (si es pasaporte, es normal).`);
     }
   }
@@ -58,7 +64,7 @@ export const PATCH = route<{ id: number; action: string; name?: string; dni?: st
         [id, name, dni, email, newToken()],
       );
     } catch (e) {
-      if ((e as { code?: string }).code === '23505') throw new UserError('Ya hay otra persona con ese DNI');
+      if ((e as { code?: string }).code === '23505') throw new UserError('Ya hay otra persona con ese DNI en esta fiesta');
       throw e;
     }
   } else throw new UserError('Acción desconocida');

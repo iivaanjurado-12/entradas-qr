@@ -1,8 +1,11 @@
 import { redirect } from 'next/navigation';
 import { getSession } from '@/lib/auth';
-import Panel from './panel';
+import { listParties } from '@/lib/events';
+import Parties from './parties';
+
+export const dynamic = 'force-dynamic';
 
 export default async function Page() {
   if (!(await getSession('admin'))) redirect('/login?a=panel');
-  return <Panel />;
+  return <Parties parties={await listParties()} />;
 }

@@ -1,8 +1,8 @@
 # Entradas con QR
 
-Importas una lista (nombre, DNI y correo), cada persona recibe su QR y en la puerta se escanea con el móvil. Cada QR vale una sola vez.
+Creas tus fiestas con cartel, fecha y lista (nombre, DNI y correo). Cada persona recibe su QR y en la puerta se escanea con el móvil. Cada QR vale una sola vez y solo para su fiesta.
 
-- `/panel`: lista, envío de correos y quién ha entrado. Entra con `ADMIN_PASSWORD`.
+- `/panel`: tus fiestas, su gente, el envío de entradas y quién ha entrado. Entra con `ADMIN_PASSWORD`.
 - `/puerta`: escáner. Entra con `DOOR_PIN`.
 
 ## Probarla en tu ordenador, sin configurar nada
@@ -16,7 +16,7 @@ npm run demo
 
 Abre http://localhost:3000. PIN de puerta: `123456`. Contraseña del panel: `demo1234`.
 
-Escanea `demo-qr.png` con la webcam, por ejemplo abriéndolo en el móvil. La primera vez sale verde y la segunda, roja. Los correos no se envían: se guardan en `demo-correos/`. Al cerrar la demo se borra su base de datos.
+Escanea `demo-qr.png` con la webcam, por ejemplo abriéndolo en el móvil. La primera vez sale verde y la segunda, roja. `demo-qr-otra-fiesta.png` es de otra fecha y sale "Otra fiesta". Los correos no se envían: se guardan en `demo-correos/`. Al cerrar la demo se borra su base de datos.
 
 ## Desplegar
 
@@ -37,12 +37,16 @@ Escanea `demo-qr.png` con la webcam, por ejemplo abriéndolo en el móvil. La pr
    - **Gmail:** `SMTP_USER` con tu correo y `SMTP_PASS` con una *contraseña de aplicación* de Google, no la normal. En `MAIL_FROM` pon esa misma cuenta.
 6. Vuelve a desplegar (**Redeploy**) para que coja las variables.
 
+## Cuándo vale un QR
+
+El escáner solo abre las fiestas de ese momento: desde 6 horas antes de empezar hasta la hora de fin, en hora española. Si acaba después de medianoche, sigue contando como la misma fiesta. Si hay dos a la vez, el portero elige la suya. Un QR de otra fiesta sale en rojo con su nombre y fecha, y no se gasta.
+
 ## Antes del evento
 
-1. En el panel, guarda los datos del evento y envíate un correo de prueba.
+1. Crea la fiesta y, en **Ajustes**, envíate una prueba para ver cómo queda la entrada.
 2. Importa la lista y revisa los avisos.
-3. Date de alta a ti mismo, envíate tu QR y escanéalo dos veces: la primera sale verde y la segunda roja.
-4. Pulsa **Poner todas sin usar** para borrar las pruebas. No lo pulses con el evento empezado.
+3. Para ensayar el escaneo, crea una fiesta de prueba con fecha de hoy y bórrala al acabar.
+4. No cambies la fecha de la fiesta real para probar.
 5. Comprueba la cobertura de datos en la puerta. Sin internet no se puede validar.
 
 ## Reenviar una entrada
@@ -51,7 +55,7 @@ En el panel, **Opciones > Reenviar con QR nuevo**. El QR anterior deja de valer 
 
 ## Después del evento
 
-Descarga el CSV si lo necesitas y pulsa **Borrar todos los datos**. La lista contiene DNIs: guárdala solo el tiempo necesario e informa a los asistentes de para qué los usas.
+En **Ajustes**, descarga el CSV si lo necesitas y borra la fiesta con sus datos. La lista contiene DNIs: guárdala solo el tiempo necesario e informa a los asistentes de para qué los usas.
 
 ## En local
 

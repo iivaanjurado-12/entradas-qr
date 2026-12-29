@@ -23,7 +23,7 @@ export default function LoginForm({ initial }: { initial: 'admin' | 'door' }) {
   const door = role === 'door';
   return (
     <main className="login">
-      <h1>{door ? 'Control de puerta' : 'Panel de entradas'}</h1>
+      <h1 className="display">{door ? 'Control de puerta' : 'Tus fiestas'}</h1>
       <form onSubmit={submit}>
         {door && (
           <label>

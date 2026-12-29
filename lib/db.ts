@@ -1,11 +1,11 @@
 import { Pool, type QueryResultRow } from 'pg';
 
-const SCHEMA = `
+const V1 = `
 SELECT pg_advisory_xact_lock(74210001);
 CREATE TABLE IF NOT EXISTS attendees (
   id          SERIAL PRIMARY KEY,
   name        TEXT NOT NULL,
-  dni         TEXT NOT NULL UNIQUE,
+  dni         TEXT NOT NULL,
   email       TEXT NOT NULL,
   token       TEXT NOT NULL UNIQUE,
   cancelled   BOOLEAN NOT NULL DEFAULT FALSE,
@@ -24,19 +24,52 @@ CREATE TABLE IF NOT EXISTS scans (
   door         TEXT,
   at           TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE TABLE IF NOT EXISTS event (
-  id       INTEGER PRIMARY KEY CHECK (id = 1),
-  name     TEXT NOT NULL DEFAULT '',
-  date     TEXT NOT NULL DEFAULT '',
-  place    TEXT NOT NULL DEFAULT '',
-  message  TEXT NOT NULL DEFAULT ''
-);
-INSERT INTO event (id) VALUES (1) ON CONFLICT DO NOTHING;
 CREATE TABLE IF NOT EXISTS login_fails (
   ip  TEXT NOT NULL,
   at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 `;
+
+// Versión 2: varias fiestas. Lo que hubiera de la versión 1 pasa a ser la primera fiesta.
+const V2 = `
+CREATE TABLE IF NOT EXISTS events (
+  id          SERIAL PRIMARY KEY,
+  name        TEXT NOT NULL,
+  starts_at   TIMESTAMPTZ,
+  ends_at     TIMESTAMPTZ,
+  place       TEXT NOT NULL DEFAULT '',
+  message     TEXT NOT NULL DEFAULT '',
+  color       TEXT NOT NULL DEFAULT '#ff5a36',
+  poster      BYTEA,
+  poster_v    INTEGER NOT NULL DEFAULT 0,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE attendees ADD COLUMN IF NOT EXISTS event_id INTEGER REFERENCES events(id) ON DELETE CASCADE;
+ALTER TABLE scans ADD COLUMN IF NOT EXISTS event_id INTEGER REFERENCES events(id) ON DELETE CASCADE;
+DO $$
+DECLARE first INTEGER;
+BEGIN
+  IF to_regclass('event') IS NOT NULL AND to_regclass('event_v1') IS NULL THEN
+    IF EXISTS (SELECT 1 FROM attendees WHERE event_id IS NULL) OR EXISTS (SELECT 1 FROM event WHERE name <> '') THEN
+      INSERT INTO events (name, place, message)
+        SELECT COALESCE(NULLIF(name, ''), 'Mi fiesta'), place, message FROM event WHERE id = 1
+        RETURNING id INTO first;
+      UPDATE attendees SET event_id = first WHERE event_id IS NULL;
+      UPDATE scans SET event_id = first WHERE event_id IS NULL;
+    END IF;
+    ALTER TABLE event RENAME TO event_v1;
+  END IF;
+END $$;
+ALTER TABLE attendees ALTER COLUMN event_id SET NOT NULL;
+ALTER TABLE attendees DROP CONSTRAINT IF EXISTS attendees_dni_key;
+CREATE UNIQUE INDEX IF NOT EXISTS attendees_event_dni ON attendees (event_id, dni);
+`;
+
+/** Crea o actualiza las tablas. Todo va en una transacción: o se aplica entero o nada. */
+async function migrate(pool: Pool) {
+  const { rows } = await pool.query(`SELECT to_regclass('events') IS NOT NULL AS done`);
+  if (!rows[0].done) await pool.query(V1 + V2);
+}
 
 const g = globalThis as unknown as { pool?: Pool; ready?: Promise<unknown> };
 
@@ -49,7 +82,7 @@ export async function q<T extends QueryResultRow>(text: string, params: unknown[
     idleTimeoutMillis: 10_000,
     connectionTimeoutMillis: 10_000,
   });
-  g.ready ??= g.pool.query(SCHEMA).catch((e) => {
+  g.ready ??= migrate(g.pool).catch((e) => {
     g.ready = undefined;
     throw e;
   });
@@ -59,6 +92,7 @@ export async function q<T extends QueryResultRow>(text: string, params: unknown[
 
 export type Attendee = {
   id: number;
+  event_id: number;
   name: string;
   dni: string;
   email: string;
@@ -70,8 +104,3 @@ export type Attendee = {
   used_door: string | null;
   used_scan: string | null;
 };
-export type EventInfo = { name: string; date: string; place: string; message: string };
-
-export async function getEvent() {
-  return (await q<EventInfo>('SELECT name, date, place, message FROM event WHERE id = 1')).rows[0];
-}

@@ -1,16 +1,20 @@
 import { route, UserError } from '@/lib/api';
-import { getEvent, q, type Attendee } from '@/lib/db';
+import { q, type Attendee } from '@/lib/db';
+import { getParty } from '@/lib/events';
 import { sendTicket } from '@/lib/mail';
 import { isEmail, newToken } from '@/lib/people';
 
 export const maxDuration = 60;
 
-export const POST = route<{ id?: number; test?: string; onlyPending?: boolean }>('admin', async (b) => {
-  const ev = await getEvent();
+export const POST = route<{ eventId: number; id?: number; test?: string; onlyPending?: boolean }>('admin', async (b) => {
+  const ev = await getParty(Number(b.eventId));
+  if (!ev) throw new UserError('Esa fiesta ya no existe', 404);
+  if (!ev.starts) throw new UserError('Pon antes la fecha de la fiesta en Ajustes');
+  const poster = ev.has_poster ? (await q<{ poster: Buffer }>('SELECT poster FROM events WHERE id = $1', [ev.id])).rows[0].poster : null;
   if (b.test) {
     if (!isEmail(b.test)) throw new UserError('Correo no válido');
     try {
-      await sendTicket({ name: 'Persona de Prueba', dni: '00000000T', email: b.test, token: 'ESTEQRESDEPRUEBANOESVALIDO' }, ev);
+      await sendTicket({ name: 'Persona de Prueba', dni: '00000000T', email: b.test, token: 'ESTEQRESDEPRUEBANOESVALIDO' }, ev, poster);
     } catch (e) {
       throw new UserError((e as Error).message, 502);
     }
@@ -23,14 +27,14 @@ export const POST = route<{ id?: number; test?: string; onlyPending?: boolean }>
       `UPDATE attendees SET sending_at = now(),
          token = CASE WHEN sent_at IS NULL THEN token ELSE $3 END,
          sent_at = NULL
-       WHERE id = $1 AND NOT cancelled AND (sending_at IS NULL OR sending_at < now() - interval '90 seconds')
+       WHERE id = $1 AND event_id = $4 AND NOT cancelled AND (sending_at IS NULL OR sending_at < now() - interval '90 seconds')
          AND ($2 = FALSE OR sent_at IS NULL) RETURNING *`,
-      [Number(b.id), !!b.onlyPending, newToken()],
+      [Number(b.id), !!b.onlyPending, newToken(), ev.id],
     )
   ).rows[0];
   if (!a) return { skipped: true };
   try {
-    await sendTicket(a, ev);
+    await sendTicket(a, ev, poster);
   } catch (e) {
     const msg = (e as Error).message.slice(0, 300);
     await q('UPDATE attendees SET sending_at = NULL, send_error = $2 WHERE id = $1', [a.id, msg]);

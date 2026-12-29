@@ -1,19 +1,23 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
+import Cover from '@/components/cover';
 import { api, hour } from '@/lib/client';
+import { ink, longDate, time, when } from '@/lib/dates';
+import type { Party } from '@/lib/events';
 
 type Person = { id: number; name: string; dni: string; usedAt: string | null; usedDoor: string | null };
-type Result = 'valid' | 'used' | 'cancelled' | 'unknown';
+type Result = 'valid' | 'used' | 'cancelled' | 'unknown' | 'other' | 'closed';
+type TicketParty = { name: string; starts: string | null; ends: string | null };
 type Key = { token: string } | { id: number };
 type View =
   | { kind: 'scan' }
   | { kind: 'checking' }
   | { kind: 'offline'; key: Key; scanId: string }
-  | { kind: 'result'; result: Result; person: Person | null; scanId: string };
+  | { kind: 'result'; result: Result; person: Person | null; party?: TicketParty | null; scanId: string };
 type Found = { id: number; name: string; dni: string; usedAt: string | null; cancelled: boolean };
 
-const TITLE: Record<Result, string> = { valid: 'VÁLIDA', used: 'YA USADA', cancelled: 'ANULADA', unknown: 'NO EXISTE' };
+const TITLE: Record<Result, string> = { valid: 'VÁLIDA', used: 'YA USADA', cancelled: 'ANULADA', unknown: 'NO EXISTE', other: 'OTRA FIESTA', closed: 'FUERA DE HORA' };
 
 let audio: AudioContext | undefined;
 function signal(ok: boolean) {
@@ -31,7 +35,64 @@ function signal(ok: boolean) {
   } catch {}
 }
 
-export default function Scanner({ door, admin }: { door: string; admin: boolean }) {
+type Doors = { open: Party[]; next: { name: string; starts: string } | null };
+
+/** Elige sola la fiesta de hoy. Si hay varias abiertas a la vez, pregunta cuál es. */
+export default function Door({ door, admin }: { door: string; admin: boolean }) {
+  const [doors, setDoors] = useState<Doors | null>(null);
+  const [picked, setPicked] = useState<number | null>(null);
+  const [error, setError] = useState('');
+
+  const load = useCallback(() => api<Doors>('/api/door', {}, 'POST', 10_000).then((d) => { setDoors(d); setError(''); }, (e) => setError((e as Error).message)), []);
+  useEffect(() => {
+    void load();
+    const t = setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 60_000);
+    return () => clearInterval(t);
+  }, [load]);
+
+  const party = doors?.open.find((p) => p.id === picked) ?? (doors?.open.length === 1 ? doors.open[0] : null);
+  const bar = (
+    <header className="bar">
+      <strong>{door}</strong>
+      <nav>
+        {doors && doors.open.length > 1 && party && <button className="link" onClick={() => setPicked(null)}>Cambiar fiesta</button>}
+        {admin && <a href="/panel">Panel</a>}
+        <button className="link" onClick={() => api('/api/logout').finally(() => { location.href = '/login'; })}>Salir</button>
+      </nav>
+    </header>
+  );
+
+  if (party) return <Scanner key={party.id} party={party} bar={bar} />;
+  return (
+    <main className="door">
+      {bar}
+      {!doors ? <p>{error || 'Buscando la fiesta de hoy…'}</p> : doors.open.length > 1 ? (
+        <>
+          <h1 className="display">¿Qué fiesta controlas?</h1>
+          <div className="pick">
+            {doors.open.map((p) => (
+              <button key={p.id} onClick={() => setPicked(p.id)}>
+                <Cover party={p} />
+                <span><b>{p.name}</b>{p.starts && time(p.starts)}{p.place && `, ${p.place}`}</span>
+              </button>
+            ))}
+          </div>
+        </>
+      ) : (
+        <div className="closed">
+          <h1 className="display">Hoy no hay fiesta</h1>
+          {doors.next ? <p>La siguiente es {doors.next.name}: {longDate(doors.next.starts)}, a las {time(doors.next.starts)}. El escáner se abre 6 horas antes.</p> : <p>No hay ninguna fiesta próxima con fecha.</p>}
+          <button onClick={load}>Volver a mirar</button>
+        </div>
+      )}
+    </main>
+  );
+}
+
+function Scanner({ party, bar }: { party: Party; bar: React.ReactNode }) {
+  const eventId = party.id;
+  const [inside, setInside] = useState(party.inside);
+  useEffect(() => setInside(party.inside), [party.inside]);
   const [view, setView] = useState<View>({ kind: 'scan' });
   const [camera, setCamera] = useState<'off' | 'starting' | 'on'>('off');
   const [cameraError, setCameraError] = useState('');
@@ -53,8 +114,9 @@ export default function Scanner({ door, admin }: { door: string; admin: boolean 
     const scanId = retryId ?? crypto.randomUUID();
     for (let i = 0; ; i++) {
       try {
-        const r = await api<{ result: Result; person: Person | null }>('/api/scan', { ...key, scanId }, 'POST', 7000);
+        const r = await api<{ result: Result; person: Person | null; party?: TicketParty | null; inside: number }>('/api/scan', { ...key, eventId, scanId }, 'POST', 7000);
         signal(r.result === 'valid');
+        setInside(r.inside);
         setView({ kind: 'result', ...r, scanId });
         break;
       } catch {
@@ -67,7 +129,7 @@ export default function Scanner({ door, admin }: { door: string; admin: boolean 
       }
     }
     busy.current = false;
-  }, []);
+  }, [eventId]);
 
   const next = () => {
     setView({ kind: 'scan' });
@@ -79,7 +141,8 @@ export default function Scanner({ door, admin }: { door: string; admin: boolean 
 
   async function reject(person: Person, scanId: string) {
     try {
-      await api('/api/scan', { id: person.id, scanId, reject: true }, 'POST', 8000);
+      const r = await api<{ inside: number }>('/api/scan', { id: person.id, eventId, scanId, reject: true }, 'POST', 8000);
+      setInside(r.inside);
       setNotice(`Entrada de ${person.name} devuelta: sigue sin usar.`);
       next();
     } catch {
@@ -179,27 +242,27 @@ export default function Scanner({ door, admin }: { door: string; admin: boolean 
     if (text.trim().length < 3) return setFound(null);
     let live = true;
     const t = setTimeout(() => {
-      api<{ people: Found[] }>('/api/search', { text }, 'POST', 8000)
+      api<{ people: Found[] }>('/api/search', { text, eventId }, 'POST', 8000)
         .then((r) => live && setFound(r.people))
         .catch(() => live && setNotice('No se ha podido buscar. Comprueba la conexión.'));
     }, 300);
     return () => { live = false; clearTimeout(t); };
-  }, [text]);
+  }, [text, eventId]);
 
   const color = view.kind === 'result' ? (view.result === 'valid' ? 'ok' : 'bad') : view.kind === 'offline' ? 'warn' : '';
 
   return (
-    <main className="door">
-      <header className="bar">
-        <strong>{door}</strong>
-        <nav>
-          {admin && <a href="/panel">Panel</a>}
-          <button className="link" onClick={() => api('/api/logout').finally(() => { location.href = '/login'; })}>Salir</button>
-        </nav>
-      </header>
+    <main className="door" style={{ '--c': party.color, '--ink': ink(party.color) } as React.CSSProperties}>
+      {bar}
+      <div className="now">
+        <Cover party={party} />
+        <div><b>{party.name}</b><span>{party.starts && party.ends && `${time(party.starts)} a ${time(party.ends)}`}</span></div>
+        <p><b>{inside}</b> de {party.total}</p>
+      </div>
 
       <div className={`cam ${camera === 'on' ? 'live' : ''}`}>
         <video ref={video} playsInline muted />
+        {camera === 'on' && <i className="frame" aria-hidden="true" />}
         {camera !== 'on' && (
           <div className="cam-off">
             <button className="main" onClick={startCamera} disabled={camera === 'starting'}>
@@ -247,7 +310,7 @@ export default function Scanner({ door, admin }: { door: string; admin: boolean 
           {view.kind === 'result' && (
             <>
               <h1>{TITLE[view.result]}</h1>
-              {view.person && (
+              {view.person && view.result !== 'other' && (
                 <div className="id">
                   <div className="who">{view.person.name}</div>
                   <div className="dni">{view.person.dni}</div>
@@ -256,7 +319,14 @@ export default function Scanner({ door, admin }: { door: string; admin: boolean 
               {view.result === 'valid' && <p>Compara el nombre y el número con el DNI físico.</p>}
               {view.result === 'used' && view.person?.usedAt && <p>Ya entró: {hour(view.person.usedAt)}, {view.person.usedDoor}.</p>}
               {view.result === 'cancelled' && <p>La organización ha anulado esta entrada.</p>}
-              {view.result === 'unknown' && <p>Este QR no es de este evento o es falso.</p>}
+              {view.result === 'other' && view.party && (
+                <>
+                  <div className="id"><div className="who">{view.party.name}</div><p>{when(view.party.starts, view.party.ends)}</p></div>
+                  <p>Esta entrada es de esa fiesta, no de la que controlas. No se ha marcado como usada.</p>
+                </>
+              )}
+              {view.result === 'closed' && <p>La puerta de esta fiesta está cerrada a esta hora. No se ha marcado como usada.</p>}
+              {view.result === 'unknown' && <p>Este QR es falso o ya no vale.</p>}
               {notice && <p><b>{notice}</b></p>}
               <div className="actions">
                 <button className="main" onClick={next}>{view.result === 'valid' ? 'Coincide, siguiente' : 'Siguiente'}</button>

@@ -1,4 +1,4 @@
-// Arranca la app con una base de datos en memoria y una entrada de ejemplo. Solo para probar.
+// Arranca la app con una base de datos en memoria y dos fiestas de ejemplo. Solo para probar.
 import { spawn } from 'node:child_process';
 import { PGlite } from '@electric-sql/pglite';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
@@ -35,16 +35,19 @@ for (let i = 0; ; i++) {
   if (i > 60) { console.error('La app no ha arrancado.'); await close(); }
   await new Promise((ok) => setTimeout(ok, 1000));
 }
-await db.query(`UPDATE event SET name = 'Fiesta de prueba', date = 'Sábado, 22:00', place = 'Baena'`);
-await db.query(
-  `INSERT INTO attendees (name, dni, email, token, sent_at) VALUES ('Persona de Prueba', '12345678Z', 'prueba@ejemplo.es', $1, now())`,
-  ['DEMOQRPARAPROBARLAENTRADA2'],
-);
+// Una fiesta de hoy, abierta ahora, y otra dentro de dos semanas con su propio QR.
+const party = async (name, place, color, starts, ends) =>
+  (await db.query(`INSERT INTO events (name, place, color, starts_at, ends_at) VALUES ($1, $2, $3, now() + $4::interval, now() + $5::interval) RETURNING id`, [name, place, color, starts, ends])).rows[0].id;
+const today = await party('Fiesta de hoy', 'Baena', '#ff4f9a', '-1 hour', '8 hours');
+const later = await party('Noche remember', 'Baena', '#27c3f3', '14 days', '14 days 7 hours');
+const person = `INSERT INTO attendees (event_id, name, dni, email, token, sent_at) VALUES ($1, 'Persona de Prueba', '12345678Z', 'prueba@ejemplo.es', $2, now())`;
+await db.query(person, [today, 'DEMOQRPARAPROBARLAENTRADA2']);
+await db.query(person, [later, 'DEMOQRDEOTRAFIESTADISTINTA']);
 console.log(`
 Demo lista: ${url}
 
   Puerta  ${url}/puerta   PIN 123456
   Panel   ${url}/panel    contraseña demo1234
 
-Escanea demo-qr.png con la webcam. Para cerrar: Ctrl + C
+Escanea demo-qr.png con la webcam (válido) y demo-qr-otra-fiesta.png (no es de hoy). Para cerrar: Ctrl + C
 `);
