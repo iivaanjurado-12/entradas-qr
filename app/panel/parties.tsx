@@ -1,5 +1,5 @@
 'use client';
-import { CalendarDays, Clock, KeyRound, LogOut, MapPin, Plus, ScanQrCode, Settings, Trash2, Users } from 'lucide-react';
+import { CalendarDays, Clock, KeyRound, LogOut, MapPin, Megaphone, Plus, ScanQrCode, Settings, Trash2, Users } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import Cover from '@/components/cover';
@@ -45,6 +45,7 @@ export default function Parties({ me, parties }: { me: Me; parties: Party[] }) {
       <header className="bar">
         <h1 className="display">Tus fiestas</h1>
         <nav>
+          {!me.owner && can(me, 'promote') && <a href="/rrpp"><Megaphone />Mi gente</a>}
           {can(me, 'scan') && <a href="/puerta"><ScanQrCode />Escáner</a>}
           <button className="link" aria-label="Salir" title="Salir" onClick={() => api('/api/logout').finally(() => { location.href = me.owner ? '/login?a=panel' : '/login'; })}><LogOut /></button>
         </nav>

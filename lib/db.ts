@@ -146,10 +146,21 @@ ALTER TABLE attendees ADD COLUMN IF NOT EXISTS promoter_id INTEGER REFERENCES pr
 CREATE INDEX IF NOT EXISTS attendees_promoter ON attendees (promoter_id);
 `;
 
+// Versión 7: panel propio para cada RRPP (su acceso) y quién aprobó o rechazó a cada persona. Se guarda el nombre por si luego se borra su acceso.
+const V7 = `
+ALTER TABLE attendees ADD COLUMN IF NOT EXISTS reviewed_by TEXT;
+ALTER TABLE attendees ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ;
+ALTER TABLE attendees ADD COLUMN IF NOT EXISTS reviewed_access INTEGER REFERENCES accesses(id) ON DELETE SET NULL;
+ALTER TABLE history ADD COLUMN IF NOT EXISTS reviewed_by TEXT;
+ALTER TABLE promoters ADD COLUMN IF NOT EXISTS access_id INTEGER REFERENCES accesses(id) ON DELETE SET NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS promoters_access ON promoters (event_id, access_id);
+`;
+
 /** Crea o actualiza las tablas. Todo va en una transacción: o se aplica entero o nada. */
 async function migrate(pool: Pool) {
-  const { rows } = await pool.query(`SELECT to_regclass('promoters') IS NOT NULL AS done`);
-  if (!rows[0].done) await pool.query(V1 + V2 + V3 + V4 + V5 + V6);
+  const { rows } = await pool.query(`SELECT EXISTS (SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema() AND table_name = 'history' AND column_name = 'reviewed_by') AS done`);
+  if (!rows[0].done) await pool.query(V1 + V2 + V3 + V4 + V5 + V6 + V7);
 }
 
 const g = globalThis as unknown as { pool?: Pool; ready?: Promise<unknown> };
@@ -198,6 +209,8 @@ export type Attendee = {
   type_id: number | null;
   status: 'pending' | 'approved' | 'rejected';
   promoter_id: number | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
   name: string;
   dni: string;
   email: string;

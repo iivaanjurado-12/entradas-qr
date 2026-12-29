@@ -6,6 +6,6 @@ import Scanner from './scanner';
 export default async function Page() {
   const who = await getAccess();
   if (!who) redirect('/login');
-  if (!can(who, 'scan')) redirect(homeOf(who));
+  if (!can(who, 'scan')) redirect(homeOf(who) === '/puerta' ? '/login' : homeOf(who));
   return <Scanner me={toMe(who)} />;
 }

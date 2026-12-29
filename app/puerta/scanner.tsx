@@ -1,5 +1,5 @@
 'use client';
-import { ArrowRight, Ban, Banknote, CalendarX, Camera, Check, CircleCheck, CupSoda, Gift, CircleX, Clock, History, LayoutGrid, LogOut, RefreshCw, UserCheck, UserX, WifiOff, type LucideIcon } from 'lucide-react';
+import { ArrowRight, Ban, Banknote, CalendarX, Camera, Check, CircleCheck, CupSoda, Gift, CircleX, Clock, History, LayoutGrid, LogOut, Megaphone, RefreshCw, UserCheck, UserX, WifiOff, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
 import Cover from '@/components/cover';
@@ -221,6 +221,7 @@ export default function Scanner({ me }: { me: Me }) {
       <header className="bar">
         <strong>{me.name}</strong>
         <nav>
+          {!me.owner && can(me, 'promote') && <a href="/rrpp"><Megaphone />Mi gente</a>}
           {can(me, 'view') && <a href="/panel"><LayoutGrid />Panel</a>}
           <button className="link" onClick={() => api('/api/logout').finally(() => { location.href = '/login'; })}><LogOut />Salir</button>
         </nav>

@@ -270,3 +270,10 @@ form .check span { display: grid; } form .check small { color: var(--soft); font
 .join .legal { font-size: 14px; color: var(--soft); }
 .join .done { display: grid; gap: 14px; justify-items: center; text-align: center; padding: 34px 0 10px; } .join .done > .lucide { width: 72px; height: 72px; color: var(--c); }
 .join .done ul { list-style: none; width: 100%; margin: 6px 0; padding: 0; text-align: left; } .join .done li { padding: 12px 2px; border-top: 1px solid var(--line); display: grid; overflow-wrap: anywhere; } .join .done li span { color: var(--soft); }
+
+/* Panel del RRPP */
+.mine { margin-top: 18px; }
+.mine-list li { display: flex; align-items: center; gap: 12px; padding: 12px 2px; border-bottom: 1px solid var(--line); }
+.mine-list .data { flex: 1; }
+.people.mine-list li button { width: 44px; justify-content: center; padding: 0; border: 0; }
+.sheet .join form { margin-top: 0; } .sheet .join .guest { background: #131316; }

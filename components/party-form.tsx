@@ -122,7 +122,7 @@ export default function PartyForm({ party, onSaved }: { party?: Party; onSaved: 
       </div>
       <p className="hint">La puerta acepta sus QR desde 6 horas antes de empezar hasta la hora de fin.{v.to <= v.from && ' Termina al día siguiente.'}</p>
       <TypesEditor types={types} onChange={setTypes} />
-      <label className="check"><input type="checkbox" checked={signup} onChange={(e) => setSignup(e.target.checked)} /><span>La gente puede apuntarse con un enlace<small>Le das un enlace a cada RRPP y tú apruebas a quien se apunte.</small></span></label>
+      <label className="check"><input type="checkbox" checked={signup} onChange={(e) => setSignup(e.target.checked)} /><span>Lista abierta a los RRPP<small>Traen gente con su enlace o desde su panel, y tú apruebas a cada persona.</small></span></label>
       <label>Lugar<input value={v.place} onChange={set('place')} maxLength={160} /></label>
       <label>Mensaje para la entrada (opcional)<textarea rows={3} value={v.message} onChange={set('message')} maxLength={1500} /></label>
       {error && <p className="error" role="alert">{error}</p>}

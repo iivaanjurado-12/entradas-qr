@@ -1,5 +1,5 @@
 'use client';
-import { ArrowLeft, Check, Copy, Eye, IdCard, Lock, LockOpen, Pencil, Plus, RefreshCw, ScanQrCode, Search, Send, Share2, Trash2, UserCheck, Users, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, Check, Copy, Eye, IdCard, Lock, LockOpen, Megaphone, Pencil, Plus, RefreshCw, ScanQrCode, Search, Send, Share2, Trash2, UserCheck, Users, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import Sheet from '@/components/sheet';
 import type { AccessRow } from '@/app/api/accesses/route';
@@ -8,7 +8,7 @@ import { longDate } from '@/lib/dates';
 import { complete, PERMS, type Perm } from '@/lib/perms';
 
 type P = { id: number; name: string; starts: string | null; past: boolean };
-const ICON: Record<Perm, LucideIcon> = { scan: ScanQrCode, search: Search, dni: IdCard, counts: Users, view: Eye, edit: Pencil, send: Send, approve: UserCheck };
+const ICON: Record<Perm, LucideIcon> = { scan: ScanQrCode, search: Search, dni: IdCard, counts: Users, view: Eye, edit: Pencil, send: Send, approve: UserCheck, promote: Megaphone };
 const DEFAULT: Perm[] = ['scan', 'dni'];
 const label = (p: Perm) => PERMS.find((x) => x[0] === p)![1];
 
@@ -22,7 +22,7 @@ export default function Accesses() {
   const load = useCallback(() => api<{ accesses: AccessRow[]; parties: P[] }>('/api/accesses', undefined, 'GET').then((r) => { setRows(r.accesses); setParties(r.parties); }, (e) => setError(e.message)), []);
   useEffect(() => { void load(); }, [load]);
 
-  const where = (a: AccessRow) => a.events === null ? 'Todas las fiestas' : parties.filter((p) => a.events!.includes(p.id)).map((p) => p.name).join(', ') || 'Ninguna fiesta: las suyas se han borrado';
+  const where = (a: AccessRow) => a.perms.every((p) => p === 'promote') ? 'RRPP, en las fiestas que le asignes' : a.events === null ? 'Todas las fiestas' : parties.filter((p) => a.events!.includes(p.id)).map((p) => p.name).join(', ') || 'Ninguna fiesta: las suyas se han borrado';
   const showKey = (name: string, key: string) => setLink({ name, url: `${location.origin}/entrar#${key}` });
 
   return (
@@ -53,7 +53,7 @@ export default function Accesses() {
   );
 }
 
-function LinkSheet({ name, url, onClose }: { name: string; url: string; onClose: () => void }) {
+export function LinkSheet({ name, url, onClose }: { name: string; url: string; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
   const share = typeof navigator !== 'undefined' && 'share' in navigator;
   return (
@@ -93,7 +93,7 @@ function Editor({ a, parties, onClose, onKey, onDone }: { a: AccessRow | null; p
 
   return (
     <Sheet title={a ? a.name : 'Nuevo acceso'} onClose={onClose}>
-      {a && <p className="hint">{a.last_seen ? `Última vez: ${hour(a.last_seen)}.` : 'Todavía no ha entrado.'} Ha dado paso a {a.valid} y ha rechazado {a.denied}.</p>}
+      {a && <p className="hint">{a.last_seen ? `Última vez: ${hour(a.last_seen)}.` : 'Todavía no ha entrado.'} En la puerta ha dado paso a {a.valid} y ha parado a {a.denied}.{(a.approved > 0 || a.rejected > 0) && ` De quienes se han apuntado, ha aprobado a ${a.approved} y rechazado a ${a.rejected}.`}</p>}
       <form onSubmit={(e) => { e.preventDefault(); void post({ id: a?.id, name, perms, events }); }}>
         <label>Nombre<input value={name} onChange={(e) => setName(e.target.value)} placeholder="Pepe, puerta principal" required maxLength={40} /></label>
         <fieldset className="perms">
@@ -103,13 +103,13 @@ function Editor({ a, parties, onClose, onKey, onDone }: { a: AccessRow | null; p
             return <label key={p}><input type="checkbox" checked={perms.includes(p)} onChange={() => flip(p)} /><span>{title}<small>{sub}</small></span><I /></label>;
           })}
         </fieldset>
-        <fieldset className="perms">
+        {perms.some((p) => p !== 'promote') && <fieldset className="perms">
           <legend>En qué fiestas</legend>
           <label><input type="checkbox" checked={events === null} onChange={(e) => setEvents(e.target.checked ? null : [])} /><span>Todas<small>También las que crees más adelante</small></span></label>
           {events !== null && listed.map((p) => (
             <label key={p.id}><input type="checkbox" checked={events.includes(p.id)} onChange={(e) => setEvents(e.target.checked ? [...events, p.id] : events.filter((x) => x !== p.id))} /><span>{p.name}<small>{p.starts ? longDate(p.starts) : 'Sin fecha'}</small></span></label>
           ))}
-        </fieldset>
+        </fieldset>}
         {error && <p className="error" role="alert">{error}</p>}
         <button className="main" disabled={busy}>{a ? <Check /> : <Plus />}{a ? 'Guardar cambios' : 'Crear y ver enlace'}</button>
       </form>

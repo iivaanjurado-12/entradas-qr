@@ -12,7 +12,7 @@ export const GET = route('view', async (_b, who, req) => {
   if (!party || !sees(who, party.id)) throw new UserError('Esa fiesta ya no existe', 404);
   // El código del QR no sale nunca al navegador.
   const { rows } = await q<Attendee & { known: { name: string; email: string } | null }>(
-    `SELECT a.id, a.name, a.dni, a.email, a.cancelled, a.sent_at, a.send_error, a.used_at, a.used_door, a.type_id, a.status, a.promoter_id,
+    `SELECT a.id, a.name, a.dni, a.email, a.cancelled, a.sent_at, a.send_error, a.used_at, a.used_door, a.type_id, a.status, a.promoter_id, a.reviewed_by, a.reviewed_at,
        CASE WHEN a.status = 'pending' AND p.id IS NOT NULL THEN json_build_object('name', p.name, 'email', p.email) END AS known
      FROM attendees a LEFT JOIN people p ON p.dni = a.dni WHERE a.event_id = $1 ORDER BY a.name, a.id`,
     [party.id],
@@ -22,6 +22,9 @@ export const GET = route('view', async (_b, who, req) => {
     dniOk: dniOk(a.dni),
     dni: can(who, 'dni') ? a.dni : maskDni(a.dni),
     email: can(who, 'edit') || can(who, 'send') || can(who, 'approve') ? a.email : '',
+    // Quién decidió solo lo ven quienes pueden decidir.
+    reviewed_by: can(who, 'approve') ? a.reviewed_by : null,
+    reviewed_at: can(who, 'approve') ? a.reviewed_at : null,
     known: who.owner ? a.known : null,
   })), party, promoters: (await q('SELECT id, name FROM promoters WHERE event_id = $1 ORDER BY name', [party.id])).rows };
 });
@@ -127,6 +130,8 @@ export const PUT = route<{ eventId: number; ids: number[]; action: string; typeI
   if (!can(who, review ? 'approve' : 'edit')) throw new UserError('No tienes permiso para esto', 403);
   const where = 'WHERE event_id = $1 AND id = ANY ($2::int[])';
   const args = [party.id, toIds(b.ids)];
+  // Queda apuntado quién decide. Si dos lo hacen a la vez, cuenta el primero.
+  const signed = 'reviewed_by = $3, reviewed_access = $4::int, reviewed_at = now()';
   let n: number | null;
   if (b.action === 'cancel') n = (await q(`UPDATE attendees SET cancelled = TRUE ${where} AND NOT cancelled`, args)).rowCount;
   else if (b.action === 'restore') n = (await q(`UPDATE attendees SET cancelled = FALSE ${where} AND cancelled`, args)).rowCount;
@@ -134,9 +139,9 @@ export const PUT = route<{ eventId: number; ids: number[]; action: string; typeI
     if (!party.types.some((x) => x.id === b.typeId)) throw new UserError('Ese tipo de entrada ya no existe');
     n = (await q(`UPDATE attendees SET type_id = $3 ${where}`, [...args, b.typeId])).rowCount;
   } else if (b.action === 'approve') {
-    n = (await q(`UPDATE attendees SET status = 'approved' ${where} AND status <> 'approved'`, args)).rowCount;
+    n = (await q(`UPDATE attendees SET status = 'approved', ${signed} ${where} AND status <> 'approved'`, [...args, who.name, who.id])).rowCount;
     await syncPeople(party.id);
-  } else if (b.action === 'reject') n = (await q(`UPDATE attendees SET status = 'rejected' ${where} AND status = 'pending'`, args)).rowCount;
+  } else if (b.action === 'reject') n = (await q(`UPDATE attendees SET status = 'rejected', ${signed} ${where} AND status = 'pending'`, [...args, who.name, who.id])).rowCount;
   else throw new UserError('Acción desconocida');
   return { done: n ?? 0 };
 });

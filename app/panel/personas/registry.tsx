@@ -280,7 +280,7 @@ function PersonFile({ p, parties, sender, reload, onClose, onDeleted }: {
             const [label, cls] = x.past && !t.used && !t.cancelled ? ['No entró', 'none'] : status(t);
             return (
               <li key={x.id}>
-                <span><b>{x.name}</b>{x.starts ? longDate(x.starts) : 'Sin fecha'}{t.type && `, ${t.type}`}<Status cls={cls} label={label} /></span>
+                <span><b>{x.name}</b>{x.starts ? longDate(x.starts) : 'Sin fecha'}{t.type && `, ${t.type}`}{t.reviewed_by && <span>Aprobada por {t.reviewed_by}</span>}<Status cls={cls} label={label} /></span>
                 {!x.past && (
                   <span className="do">
                     {!t.used && !t.cancelled && x.starts && (
@@ -292,7 +292,7 @@ function PersonFile({ p, parties, sender, reload, onClose, onDeleted }: {
               </li>
             );
           })}
-          {gone.map((x, i) => <li key={`g${i}`}><span><b>{x.party}</b>{x.starts ? longDate(x.starts) : 'Sin fecha'}{x.type && `, ${x.type}`}, fiesta borrada<Status cls={x.entered_at ? 'in' : 'none'} label={x.entered_at ? 'Entró' : 'No entró'} /></span></li>)}
+          {gone.map((x, i) => <li key={`g${i}`}><span><b>{x.party}</b>{x.starts ? longDate(x.starts) : 'Sin fecha'}{x.type && `, ${x.type}`}, fiesta borrada{x.reviewed_by && <span>Aprobada por {x.reviewed_by}</span>}<Status cls={x.entered_at ? 'in' : 'none'} label={x.entered_at ? 'Entró' : 'No entró'} /></span></li>)}
           {!mine.length && !gone.length && <li>No está en ninguna fiesta.</li>}
         </ul>
         {free.length > 0 && (

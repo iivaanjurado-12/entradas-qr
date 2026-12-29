@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { ink, when } from '@/lib/dates';
 import { openLink, ownerName } from '@/lib/signup';
-import JoinForm from './form';
+import JoinForm from '@/components/join-form';
 
 type Props = { params: Promise<{ token: string }> };
 export const dynamic = 'force-dynamic';

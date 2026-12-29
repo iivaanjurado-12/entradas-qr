@@ -8,6 +8,7 @@ export const PERMS = [
   ['edit', 'Añadir y corregir personas', 'Incluye ver listas y DNI'],
   ['send', 'Enviar entradas', 'Incluye ver listas'],
   ['approve', 'Aprobar a quien se apunta', 'Incluye ver listas y DNI'],
+  ['promote', 'Traer gente como RRPP', 'Su panel y su lista. Se le asigna en el RRPP de cada fiesta'],
 ] as const;
 export type Perm = (typeof PERMS)[number][0];
 

@@ -98,8 +98,8 @@ export const DELETE = route<{ id: number; mode: string; confirm: string }>('owne
     // Guardar la asistencia y borrar la fiesta va en una sola operación: o las dos cosas o ninguna.
     await q(
       `WITH saved AS (
-         INSERT INTO history (person_id, party, starts_at, entered_at, type)
-         SELECT a.person_id, e.name, e.starts_at, a.used_at, t.name FROM attendees a JOIN events e ON e.id = a.event_id LEFT JOIN ticket_types t ON t.id = a.type_id
+         INSERT INTO history (person_id, party, starts_at, entered_at, type, reviewed_by)
+         SELECT a.person_id, e.name, e.starts_at, a.used_at, t.name, a.reviewed_by FROM attendees a JOIN events e ON e.id = a.event_id LEFT JOIN ticket_types t ON t.id = a.type_id
          WHERE e.id = $1 AND a.person_id IS NOT NULL AND (NOT a.cancelled OR a.used_at IS NOT NULL)
        )
        DELETE FROM events WHERE id = $1`,

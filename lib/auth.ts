@@ -75,4 +75,5 @@ export async function getAccess(): Promise<Access | null> {
 export const sees = (a: Access, eventId: number) => a.events === null || a.events.includes(eventId);
 export const toMe = (a: Access): Me => ({ owner: a.owner, name: a.name, perms: a.perms });
 /** A dónde va cada uno al entrar. */
-export const homeOf = (a: Access) => (a.owner || (!a.perms.includes('scan') && a.perms.includes('view')) ? '/panel' : '/puerta');
+export const homeOf = (a: Access) =>
+  a.owner ? '/panel' : a.perms.includes('scan') ? '/puerta' : a.perms.includes('view') ? '/panel' : a.perms.includes('promote') ? '/rrpp' : '/puerta';

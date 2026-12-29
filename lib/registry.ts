@@ -45,27 +45,27 @@ export async function movePerson(attendeeId: number) {
 
 export type Known = { id: number; name: string; dni: string; email: string; created_at: string; parties: number; entered: number; last: string | null; tickets: Ticket[] };
 /** Entrada de una persona en una fiesta que sigue existiendo. */
-export type Ticket = { id: number; event: number; sent: boolean; error: string | null; used: string | null; cancelled: boolean; type: string | null };
-export type Visit = { party: string; starts: string | null; entered_at: string | null; deleted: boolean; type: string | null };
+export type Ticket = { id: number; event: number; sent: boolean; error: string | null; used: string | null; cancelled: boolean; type: string | null; reviewed_by: string | null };
+export type Visit = { party: string; starts: string | null; entered_at: string | null; deleted: boolean; type: string | null; reviewed_by: string | null };
 
 const VISITS = `
-  SELECT a.person_id, e.name AS party, e.starts_at, a.used_at AS entered_at, FALSE AS deleted, t.name AS type
+  SELECT a.person_id, e.name AS party, e.starts_at, a.used_at AS entered_at, FALSE AS deleted, t.name AS type, a.reviewed_by
     FROM attendees a JOIN events e ON e.id = a.event_id LEFT JOIN ticket_types t ON t.id = a.type_id WHERE NOT a.cancelled OR a.used_at IS NOT NULL
   UNION ALL
-  SELECT person_id, party, starts_at, entered_at, TRUE, type FROM history`;
+  SELECT person_id, party, starts_at, entered_at, TRUE, type, reviewed_by FROM history`;
 
 export const listPeople = async () =>
   (await q<Known>(
     `SELECT p.id, p.name, p.dni, p.email, p.created_at, count(v.person_id)::int AS parties, count(v.entered_at)::int AS entered,
        (array_agg(v.party ORDER BY v.starts_at DESC NULLS LAST) FILTER (WHERE v.party IS NOT NULL))[1] AS last,
        COALESCE((SELECT json_agg(json_build_object('id', a.id, 'event', a.event_id, 'sent', a.sent_at IS NOT NULL, 'error', a.send_error,
-         'used', a.used_at, 'cancelled', a.cancelled, 'type', t.name)) FROM attendees a LEFT JOIN ticket_types t ON t.id = a.type_id WHERE a.person_id = p.id), '[]') AS tickets
+         'used', a.used_at, 'cancelled', a.cancelled, 'type', t.name, 'reviewed_by', a.reviewed_by)) FROM attendees a LEFT JOIN ticket_types t ON t.id = a.type_id WHERE a.person_id = p.id), '[]') AS tickets
      FROM people p LEFT JOIN (${VISITS}) v ON v.person_id = p.id GROUP BY p.id ORDER BY p.name, p.id`,
   )).rows;
 
 export const visitsOf = async (id: number) =>
   (await q<Visit>(
-    `SELECT party, to_char(starts_at AT TIME ZONE 'Europe/Madrid', 'YYYY-MM-DD"T"HH24:MI') AS starts, entered_at, deleted, type
+    `SELECT party, to_char(starts_at AT TIME ZONE 'Europe/Madrid', 'YYYY-MM-DD"T"HH24:MI') AS starts, entered_at, deleted, type, reviewed_by
      FROM (${VISITS}) v WHERE person_id = $1 ORDER BY starts_at DESC NULLS LAST`,
     [id],
   )).rows;

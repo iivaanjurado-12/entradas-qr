@@ -19,6 +19,7 @@ type Person = {
   id: number; name: string; dni: string; email: string; cancelled: boolean; dniOk: boolean;
   sent_at: string | null; send_error: string | null; used_at: string | null; used_door: string | null; type_id: number | null;
   status: 'pending' | 'approved' | 'rejected'; promoter_id: number | null; known: { name: string; email: string } | null;
+  reviewed_by: string | null; reviewed_at: string | null;
 };
 type Filter = 'all' | 'pending' | 'error' | 'in' | 'out' | 'review' | 'rejected';
 type Msg = { text: string; bad?: boolean } | null;
@@ -250,7 +251,7 @@ export default function PartyPanel({ id, me }: { id: number; me: Me }) {
             <li key={p.id}>
               {selectable && <input type="checkbox" aria-label={`Elegir a ${p.name}`} checked={picked.has(p.id)} onChange={(e) => toggle([p.id], e.target.checked)} />}
               <button onClick={() => { setMsg(null); setOpenId(p.id); }}>
-                <span className="data"><b>{p.name}</b><span>{p.dni}{!p.dniOk && <em> revisar</em>}</span>{party.types.length > 1 && typeOf(p) && <span><i className="dot" style={{ background: typeOf(p)!.color }} />{typeOf(p)!.name}</span>}{from_(p) && <span>De {from_(p)}</span>}{p.known && (p.known.name.toLowerCase() !== p.name.toLowerCase() || p.known.email !== p.email) && <em>En tu registro ese DNI es de {p.known.name}, {p.known.email}</em>}</span>
+                <span className="data"><b>{p.name}</b><span>{p.dni}{!p.dniOk && <em> revisar</em>}</span>{party.types.length > 1 && typeOf(p) && <span><i className="dot" style={{ background: typeOf(p)!.color }} />{typeOf(p)!.name}</span>}{from_(p) && <span>De {from_(p)}</span>}{p.reviewed_by && <span>{p.status === 'rejected' ? 'Rechazada' : 'Aprobada'} por {p.reviewed_by}</span>}{p.known && (p.known.name.toLowerCase() !== p.name.toLowerCase() || p.known.email !== p.email) && <em>En tu registro ese DNI es de {p.known.name}, {p.known.email}</em>}</span>
                 <Status cls={cls} label={label} />
               </button>
             </li>
@@ -357,6 +358,7 @@ function PersonSheet({ p, me, types, eventId, dated, busy, run, note, onClose }:
         {p.status === 'pending' ? 'Se ha apuntado con un enlace y espera tu aprobación.' : p.status === 'rejected' ? 'Rechazada: no recibe el QR ni puede entrar.' : p.cancelled ? 'Entrada anulada.' : p.used_at ? `Entró el ${hour(p.used_at)}, ${p.used_door}.` : p.send_error ? `No se pudo enviar: ${p.send_error}` : p.sent_at ? `Entrada enviada el ${hour(p.sent_at)}.` : 'Entrada sin enviar.'}
         {!p.dniOk && ' La letra del DNI no cuadra; si es un pasaporte, es normal.'}
       </p>
+      {p.reviewed_by && p.reviewed_at && <p>{p.status === 'rejected' ? 'Rechazada' : 'Aprobada'} por <b>{p.reviewed_by}</b> el {hour(p.reviewed_at)}.</p>}
       {mine && <p><i className="dot" style={{ background: mine.color }} /><b>{mine.name}</b>: {kindText(mine).toLowerCase()}, {drinksText(mine.drinks).toLowerCase()}.</p>}
       {note}
       <div className="row">

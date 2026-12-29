@@ -54,7 +54,7 @@ Al crear una fiesta, o después en **Ajustes**, defines sus tipos: nombre, color
 
 ## RRPP y apuntarse con un enlace
 
-En la fiesta activas **La gente puede apuntarse con un enlace** y en **RRPP** creas uno para cada persona, con su tipo de entrada y un máximo si quieres. Quien lo abre se apunta a sí mismo o a varios (hasta 10 por envío), con el DNI, el nombre y el correo validados. Todos quedan **por aprobar**: hasta que los apruebes no se les envía el QR ni pueden entrar, ni siquiera a mano desde la puerta. Si quitas a un RRPP, su enlace deja de funcionar y su gente se conserva.
+En la fiesta activas **Lista abierta a los RRPP** y en **RRPP** creas uno para cada persona, con su tipo de entrada y un máximo si quieres. Quien lo abre se apunta a sí mismo o a varios (hasta 10 por envío), con el DNI, el nombre y el correo validados. Todos quedan **por aprobar**: hasta que los apruebes no se les envía el QR ni pueden entrar, ni siquiera a mano desde la puerta. Puedes dejar que otros aprueben con el permiso **Aprobar a quien se apunta** de Accesos; en cada persona queda quién la aprobó o rechazó y cuándo. Con **Darle su panel** el RRPP recibe un enlace privado: ve solo las fiestas en las que lo has puesto y solo a la gente que trae él, con el DNI tapado, y puede añadir personas o quitar a las que siguen por aprobar. El mismo panel le sirve para las siguientes fiestas. Si quitas a un RRPP, su enlace deja de funcionar y su gente se conserva.
 
 ## Accesos
 

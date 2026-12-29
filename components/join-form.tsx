@@ -8,7 +8,11 @@ type Row = Guest & { key: number; touched: Partial<Record<'name' | 'dni' | 'emai
 let n = 0;
 const blank = (): Row => ({ key: ++n, name: '', dni: '', email: '', passport: false, touched: {} });
 
-export default function JoinForm({ token, owner }: { token: string; owner: string }) {
+/** token: página pública. onSend: panel del RRPP, que apunta a otros y sigue en su lista al terminar. */
+type Props = { owner: string; token?: string; onSend?: (body: { guests: Guest[]; consent: boolean }) => Promise<void> };
+
+export default function JoinForm({ token, owner, onSend }: Props) {
+  const self = !onSend;
   const [rows, setRows] = useState<Row[]>(() => [blank()]);
   const [consent, setConsent] = useState(false);
   const [error, setError] = useState('');
@@ -32,17 +36,20 @@ export default function JoinForm({ token, owner }: { token: string; owner: strin
       setTimeout(() => form.current?.querySelector<HTMLElement>('[aria-invalid=true]')?.focus());
       return;
     }
-    if (!consent) return setError('Marca la casilla sobre el uso de los datos para poder apuntarte.');
+    if (!consent) return setError('Marca la casilla sobre el uso de los datos para seguir.');
     setBusy(true);
     try {
       const web = String(new FormData(form.current!).get('web') ?? '');
-      await api('/api/signup', { token, consent, web, guests: rows.map(({ name, dni, email, passport }) => ({ name, dni, email, passport })) });
+      const guests = rows.map(({ name, dni, email, passport }) => ({ name, dni, email, passport }));
+      if (onSend) return await onSend({ guests, consent });
+      await api('/api/signup', { token, consent, web, guests });
       setDone(rows);
       window.scrollTo({ top: 0 });
     } catch (e) {
       setError((e as Error).message);
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
   }
 
   if (done) {
@@ -60,7 +67,7 @@ export default function JoinForm({ token, owner }: { token: string; owner: strin
 
   return (
     <form ref={form} onSubmit={submit} noValidate method="post">
-      <p>Apúntate tú y, si quieres, también a tus amigos. La organización revisará la solicitud antes de enviar las entradas.</p>
+      {self && <p>Apúntate tú y, si quieres, también a tus amigos. La organización revisará la solicitud antes de enviar las entradas.</p>}
       {rows.map((r, i) => {
         const e = errorsOf(r);
         const typo = emailTypo(r.email);
@@ -76,10 +83,10 @@ export default function JoinForm({ token, owner }: { token: string; owner: strin
             </div>
           );
         };
-        const auto = (v: string) => (i === 0 ? v : 'off');
+        const auto = (v: string) => (self && i === 0 ? v : 'off');
         return (
           <fieldset className="guest" key={r.key}>
-            <legend>{rows.length === 1 ? 'Tus datos' : `Persona ${i + 1}`}</legend>
+            <legend>{self && rows.length === 1 ? 'Tus datos' : `Persona ${i + 1}`}</legend>
             {field('name', 'Nombre y apellidos', { autoComplete: auto('name'), autoCapitalize: 'words', maxLength: 80 })}
             <div>
               {field('dni', r.passport ? 'Pasaporte' : 'DNI o NIE', { autoComplete: 'off', autoCapitalize: 'characters', spellCheck: false, maxLength: 16, placeholder: r.passport ? '' : '12345678Z' })}
@@ -96,10 +103,10 @@ export default function JoinForm({ token, owner }: { token: string; owner: strin
       })}
       {rows.length < MAX_GUESTS && <button type="button" onClick={() => setRows([...rows, blank()])}><UserPlus />Añadir otra persona</button>}
       <input className="hp" name="web" tabIndex={-1} autoComplete="off" aria-hidden="true" />
-      <label className="check"><input type="checkbox" checked={consent} onChange={(e) => { setError(''); setConsent(e.target.checked); }} /><span>Acepto el uso de los datos y, si apunto a otras personas, tengo su permiso.</span></label>
+      <label className="check"><input type="checkbox" checked={consent} onChange={(e) => { setError(''); setConsent(e.target.checked); }} /><span>{self ? 'Acepto el uso de los datos y, si apunto a otras personas, tengo su permiso.' : 'Estas personas saben que doy sus datos y me han dado permiso.'}</span></label>
       <p className="legal">{owner && !owner.includes('@') ? `${owner} usará` : 'La organización usará'} el nombre, el DNI y el correo para gestionar la entrada, controlar el acceso y llevar el registro de asistentes. En la puerta se comprobará el DNI. Para consultar, corregir o borrar los datos, responde al correo de la entrada o habla con la organización.</p>
       {error && <p className="error" role="alert">{error}</p>}
-      <button className="main" disabled={busy}><Check />{busy ? 'Enviando…' : rows.length === 1 ? 'Apuntarme' : `Apuntar a ${rows.length} personas`}</button>
+      <button className="main" disabled={busy}><Check />{busy ? 'Enviando…' : rows.length === 1 ? (self ? 'Apuntarme' : 'Apuntar') : `Apuntar a ${rows.length} personas`}</button>
     </form>
   );
 }
