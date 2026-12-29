@@ -1,0 +1,35 @@
+{
+  "name": "entradas-qr",
+  "version": "1.0.0",
+  "description": "Entradas con QR: envío por correo y validación en puerta",
+  "scripts": {
+    "demo": "node demo.mjs",
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start"
+  },
+  "dependencies": {
+    "jsqr": "^1.4.0",
+    "next": "^16.5.3",
+    "nodemailer": "^11.4.1",
+    "pg": "^8.23.1",
+    "qrcode": "^1.5.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@electric-sql/pglite-socket": "^0.3.5",
+    "@types/node": "^26.6.12",
+    "@types/nodemailer": "^8.0.2",
+    "@types/pg": "^8.23.1",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "5.9"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  }
+}

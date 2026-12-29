@@ -1,0 +1,69 @@
+import { route, UserError } from '@/lib/api';
+import { cleanDni, dniOk, isEmail, newToken, parsePeople } from '@/lib/people';
+import { getEvent, q, type Attendee } from '@/lib/db';
+
+export const GET = route('admin', async () => {
+  // El código del QR no sale nunca al navegador.
+  const { rows } = await q<Attendee>(
+    'SELECT id, name, dni, email, cancelled, sent_at, send_error, used_at, used_door FROM attendees ORDER BY name, id',
+  );
+  return { people: rows.map((a) => ({ ...a, dniOk: dniOk(a.dni) })), event: await getEvent() };
+});
+
+export const POST = route<{ text: string }>('admin', async (b) => {
+  const { people, problems } = parsePeople(String(b.text ?? ''));
+  if (people.length > 5000) throw new UserError('Máximo 5000 personas por importación');
+  let added = 0;
+  if (people.length) {
+    const seen = new Set<string>();
+    const fresh = people.filter((p) => {
+      if (seen.has(p.dni)) { problems.push(`Línea ${p.line}: el DNI ${p.dni} está repetido en la lista. No se ha importado.`); return false; }
+      seen.add(p.dni);
+      return true;
+    });
+    const { rows } = await q<{ dni: string }>(
+      `INSERT INTO attendees (name, dni, email, token)
+       SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::text[])
+       ON CONFLICT (dni) DO NOTHING RETURNING dni`,
+      [fresh.map((p) => p.name), fresh.map((p) => p.dni), fresh.map((p) => p.email), fresh.map(newToken)],
+    );
+    added = rows.length;
+    const done = new Set(rows.map((r) => r.dni));
+    for (const p of fresh) {
+      if (!done.has(p.dni)) problems.push(`Línea ${p.line}: el DNI ${p.dni} ya estaba dado de alta. No se ha tocado.`);
+      else if (!dniOk(p.dni)) problems.push(`Línea ${p.line}: ${p.name} importado, pero la letra de ${p.dni} no cuadra. Revísalo (si es pasaporte, es normal).`);
+    }
+  }
+  return { added, problems };
+});
+
+export const PATCH = route<{ id: number; action: string; name?: string; dni?: string; email?: string }>('admin', async (b) => {
+  const id = Number(b.id);
+  if (b.action === 'undo') await q('UPDATE attendees SET used_at = NULL, used_door = NULL, used_scan = NULL WHERE id = $1', [id]);
+  else if (b.action === 'cancel') await q('UPDATE attendees SET cancelled = TRUE WHERE id = $1', [id]);
+  else if (b.action === 'restore') await q('UPDATE attendees SET cancelled = FALSE WHERE id = $1', [id]);
+  else if (b.action === 'edit') {
+    const name = String(b.name ?? '').trim();
+    const dni = cleanDni(String(b.dni ?? ''));
+    const email = String(b.email ?? '').trim().toLowerCase();
+    if (!name || dni.length < 5 || !isEmail(email)) throw new UserError('Revisa nombre, DNI y correo');
+    try {
+      // Si cambia el correo, el QR anterior deja de valer: pudo llegarle a otra persona.
+      await q(
+        `UPDATE attendees SET name = $2, dni = $3, email = $4,
+           token      = CASE WHEN email <> $4 THEN $5 ELSE token END,
+           sent_at    = CASE WHEN email <> $4 THEN NULL ELSE sent_at END,
+           send_error = CASE WHEN email <> $4 THEN NULL ELSE send_error END
+         WHERE id = $1`,
+        [id, name, dni, email, newToken()],
+      );
+    } catch (e) {
+      if ((e as { code?: string }).code === '23505') throw new UserError('Ya hay otra persona con ese DNI');
+      throw e;
+    }
+  } else throw new UserError('Acción desconocida');
+});
+
+export const DELETE = route<{ id: number }>('admin', async (b) => {
+  await q('DELETE FROM attendees WHERE id = $1', [Number(b.id)]);
+});

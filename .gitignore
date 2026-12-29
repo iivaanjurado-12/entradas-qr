@@ -1,0 +1,13 @@
+node_modules
+.next
+demo-correos
+.vercel
+next-env.d.ts
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+# Nunca subir listas de asistentes
+*.csv
+*.xlsx
+*.xls
