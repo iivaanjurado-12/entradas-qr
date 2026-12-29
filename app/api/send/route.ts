@@ -30,7 +30,7 @@ export const POST = route<{ eventId: number; id?: number; test?: string; onlyPen
       `UPDATE attendees SET sending_at = now(),
          token = CASE WHEN sent_at IS NULL THEN token ELSE $3 END,
          sent_at = NULL
-       WHERE id = $1 AND event_id = $4 AND NOT cancelled AND (sending_at IS NULL OR sending_at < now() - interval '90 seconds')
+       WHERE id = $1 AND event_id = $4 AND status = 'approved' AND NOT cancelled AND (sending_at IS NULL OR sending_at < now() - interval '90 seconds')
          AND ($2 = FALSE OR sent_at IS NULL) RETURNING *`,
       [Number(b.id), !!b.onlyPending, newToken(), ev.id],
     )

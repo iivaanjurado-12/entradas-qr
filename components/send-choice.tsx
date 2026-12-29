@@ -19,7 +19,7 @@ export default function SendChoice({ tickets, onSend }: { tickets: T[]; onSend: 
           <p className="hint">Reciben un QR nuevo y el anterior deja de valer.</p>
         </div>
       )}
-      {skipped > 0 && <p className="hint">{people(skipped)} con la entrada ya usada o anulada: no se {skipped === 1 ? 'le' : 'les'} envía.</p>}
+      {skipped > 0 && <p className="hint">{people(skipped)} con la entrada ya usada, anulada o sin aprobar: no se {skipped === 1 ? 'le' : 'les'} envía.</p>}
     </>
   );
 }

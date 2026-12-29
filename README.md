@@ -52,6 +52,10 @@ El escáner está siempre abierto y cada QR dice de qué fiesta es. Solo da paso
 
 Al crear una fiesta, o después en **Ajustes**, defines sus tipos: nombre, color, si es invitación o de pago, precio y consumiciones. Al escanear salen en grande, y también en el correo y en el CSV. Al importar puedes elegir un tipo para toda la lista o poner una cuarta columna con el nombre del tipo. La app no cobra ni apunta quién ha pagado.
 
+## RRPP y apuntarse con un enlace
+
+En la fiesta activas **La gente puede apuntarse con un enlace** y en **RRPP** creas uno para cada persona, con su tipo de entrada y un máximo si quieres. Quien lo abre se apunta a sí mismo o a varios (hasta 10 por envío), con el DNI, el nombre y el correo validados. Todos quedan **por aprobar**: hasta que los apruebes no se les envía el QR ni pueden entrar, ni siquiera a mano desde la puerta. Si quitas a un RRPP, su enlace deja de funcionar y su gente se conserva.
+
 ## Accesos
 
 En **Accesos** creas un enlace personal para cada persona, con sus permisos y las fiestas que puede ver. Se cambian o se quitan al momento, aunque ya haya entrado. El enlace solo se muestra al crearlo: si se pierde, genera uno nuevo y el anterior deja de valer. Crear y borrar fiestas, el registro, los CSV y los accesos son siempre solo tuyos.

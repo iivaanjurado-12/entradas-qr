@@ -1,5 +1,5 @@
 'use client';
-import { CalendarDays, KeyRound, LogOut, MapPin, Plus, ScanQrCode, Settings, Trash2, Users } from 'lucide-react';
+import { CalendarDays, Clock, KeyRound, LogOut, MapPin, Plus, ScanQrCode, Settings, Trash2, Users } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import Cover from '@/components/cover';
@@ -17,6 +17,7 @@ function Card({ p, owner, onOptions, onDelete }: { p: Party; owner: boolean; onO
       <Cover party={p} />
       <div className="card-in">
         {p.open && <span className="tag">Puerta abierta</span>}
+        {p.review > 0 && <span className="tag review"><Clock />{p.review} por aprobar</span>}
         <h3><a href={`/panel/${p.id}`}>{p.name}</a></h3>
         <p className="ico"><CalendarDays />{p.starts ? `${longDate(p.starts)}, ${time(p.starts)}` : 'Falta poner la fecha'}</p>
         {p.place && <p className="ico"><MapPin />{p.place}</p>}

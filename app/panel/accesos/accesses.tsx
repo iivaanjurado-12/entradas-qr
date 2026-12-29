@@ -1,5 +1,5 @@
 'use client';
-import { ArrowLeft, Check, Copy, Eye, IdCard, Lock, LockOpen, Pencil, Plus, RefreshCw, ScanQrCode, Search, Send, Share2, Trash2, Users, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, Check, Copy, Eye, IdCard, Lock, LockOpen, Pencil, Plus, RefreshCw, ScanQrCode, Search, Send, Share2, Trash2, UserCheck, Users, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import Sheet from '@/components/sheet';
 import type { AccessRow } from '@/app/api/accesses/route';
@@ -8,7 +8,7 @@ import { longDate } from '@/lib/dates';
 import { complete, PERMS, type Perm } from '@/lib/perms';
 
 type P = { id: number; name: string; starts: string | null; past: boolean };
-const ICON: Record<Perm, LucideIcon> = { scan: ScanQrCode, search: Search, dni: IdCard, counts: Users, view: Eye, edit: Pencil, send: Send };
+const ICON: Record<Perm, LucideIcon> = { scan: ScanQrCode, search: Search, dni: IdCard, counts: Users, view: Eye, edit: Pencil, send: Send, approve: UserCheck };
 const DEFAULT: Perm[] = ['scan', 'dni'];
 const label = (p: Perm) => PERMS.find((x) => x[0] === p)![1];
 

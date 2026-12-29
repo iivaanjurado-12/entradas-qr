@@ -7,6 +7,7 @@ export const PERMS = [
   ['view', 'Ver las listas', 'Asistentes de sus fiestas, sin tocar nada'],
   ['edit', 'Añadir y corregir personas', 'Incluye ver listas y DNI'],
   ['send', 'Enviar entradas', 'Incluye ver listas'],
+  ['approve', 'Aprobar a quien se apunta', 'Incluye ver listas y DNI'],
 ] as const;
 export type Perm = (typeof PERMS)[number][0];
 
@@ -15,6 +16,7 @@ export function complete(perms: string[]): Perm[] {
   const s = new Set(perms);
   if (s.has('edit')) { s.add('view'); s.add('dni'); }
   if (s.has('send')) s.add('view');
+  if (s.has('approve')) { s.add('view'); s.add('dni'); }
   if (s.has('search')) s.add('scan');
   return PERMS.map((p) => p[0]).filter((p) => s.has(p));
 }

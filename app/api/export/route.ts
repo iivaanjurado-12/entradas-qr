@@ -21,10 +21,10 @@ export const GET = route('owner', async (_b, _s, req) => {
     ]);
   }
   const id = Number(params.get('event'));
-  const { rows } = await q<Attendee & { type: TypeInfo | null }>('SELECT a.*, to_json(t) AS type FROM attendees a LEFT JOIN ticket_types t ON t.id = a.type_id WHERE a.event_id = $1 ORDER BY a.name, a.id', [Number.isInteger(id) ? id : 0]);
+  const { rows } = await q<Attendee & { type: TypeInfo | null; promoter: string | null }>('SELECT a.*, to_json(t) AS type, r.name AS promoter FROM attendees a LEFT JOIN promoters r ON r.id = a.promoter_id LEFT JOIN ticket_types t ON t.id = a.type_id WHERE a.event_id = $1 ORDER BY a.name, a.id', [Number.isInteger(id) ? id : 0]);
   const lines = [
-    ['Nombre', 'DNI', 'Correo', 'Tipo', 'Consumiciones', 'Modalidad', 'Precio', 'Enviada', 'Entró', 'Puerta', 'Anulada'],
-    ...rows.map((a) => [a.name, a.dni, a.email, a.type?.name ?? '', String(a.type?.drinks ?? ''), !a.type ? '' : a.type.kind === 'paid' ? 'De pago' : 'Invitación', a.type?.price ? (a.type.price / 100).toFixed(2).replace('.', ',') : '', when(a.sent_at), when(a.used_at), a.used_door ?? '', a.cancelled ? 'Sí' : '']),
+    ['Nombre', 'DNI', 'Correo', 'Tipo', 'Consumiciones', 'Modalidad', 'Precio', 'Enviada', 'Entró', 'Puerta', 'Anulada', 'RRPP', 'Aprobación'],
+    ...rows.map((a) => [a.name, a.dni, a.email, a.type?.name ?? '', String(a.type?.drinks ?? ''), !a.type ? '' : a.type.kind === 'paid' ? 'De pago' : 'Invitación', a.type?.price ? (a.type.price / 100).toFixed(2).replace('.', ',') : '', when(a.sent_at), when(a.used_at), a.used_door ?? '', a.cancelled ? 'Sí' : '', a.promoter ?? '', { approved: 'Aprobada', pending: 'Por aprobar', rejected: 'Rechazada' }[a.status]]),
   ];
   return csv('asistentes.csv', lines);
 });

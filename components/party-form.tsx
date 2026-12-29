@@ -58,6 +58,7 @@ export default function PartyForm({ party, onSaved }: { party?: Party; onSaved: 
     name: party?.name ?? '', date: party?.starts?.slice(0, 10) ?? '', from: party?.starts?.slice(11) ?? '23:00', to: party?.ends?.slice(11) ?? '06:00',
     place: party?.place ?? '', message: party?.message ?? '', color: party?.color ?? COLORS[0],
   });
+  const [signup, setSignup] = useState(party?.signup ?? false);
   const [types, setTypes] = useState(() => fromTypes(party?.types));
   const [poster, setPoster] = useState<string | null | undefined>(undefined);
   const [fromPoster, setFromPoster] = useState<string | null>(null);
@@ -72,7 +73,7 @@ export default function PartyForm({ party, onSaved }: { party?: Party; onSaved: 
     setBusy(true);
     setError('');
     try {
-      const r = await api<{ id: number }>('/api/events', { ...v, id: party?.id, poster, types: toTypes(types) });
+      const r = await api<{ id: number }>('/api/events', { ...v, id: party?.id, poster, types: toTypes(types), signup });
       onSaved(r.id);
     } catch (err) {
       setError((err as Error).message);
@@ -121,6 +122,7 @@ export default function PartyForm({ party, onSaved }: { party?: Party; onSaved: 
       </div>
       <p className="hint">La puerta acepta sus QR desde 6 horas antes de empezar hasta la hora de fin.{v.to <= v.from && ' Termina al día siguiente.'}</p>
       <TypesEditor types={types} onChange={setTypes} />
+      <label className="check"><input type="checkbox" checked={signup} onChange={(e) => setSignup(e.target.checked)} /><span>La gente puede apuntarse con un enlace<small>Le das un enlace a cada RRPP y tú apruebas a quien se apunte.</small></span></label>
       <label>Lugar<input value={v.place} onChange={set('place')} maxLength={160} /></label>
       <label>Mensaje para la entrada (opcional)<textarea rows={3} value={v.message} onChange={set('message')} maxLength={1500} /></label>
       {error && <p className="error" role="alert">{error}</p>}

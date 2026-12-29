@@ -1,7 +1,8 @@
 'use client';
-import { ArrowLeft, Ban, CalendarDays, Check, ClipboardList, MapPin, RotateCcw, ScanQrCode, Send, Settings, Tag, Undo2, Upload, UserMinus, UserPlus, Users, X } from 'lucide-react';
+import { ArrowLeft, Ban, CalendarDays, Check, ClipboardList, Clock, MapPin, Megaphone, RotateCcw, ScanQrCode, Send, Settings, Tag, Undo2, Upload, UserCheck, UserMinus, UserPlus, UserX, Users, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import Cover from '@/components/cover';
+import Promoters from '@/components/promoters';
 import SendChoice from '@/components/send-choice';
 import Status from '@/components/status';
 import PartySettings from '@/components/party-settings';
@@ -17,16 +18,20 @@ import { drinksText, kindText, type TicketType } from '@/lib/types';
 type Person = {
   id: number; name: string; dni: string; email: string; cancelled: boolean; dniOk: boolean;
   sent_at: string | null; send_error: string | null; used_at: string | null; used_door: string | null; type_id: number | null;
+  status: 'pending' | 'approved' | 'rejected'; promoter_id: number | null; known: { name: string; email: string } | null;
 };
-type Filter = 'all' | 'pending' | 'error' | 'in' | 'out';
+type Filter = 'all' | 'pending' | 'error' | 'in' | 'out' | 'review' | 'rejected';
 type Msg = { text: string; bad?: boolean } | null;
 
+const ok = (p: Person) => p.status === 'approved';
 const FILTERS: [Filter, string, (p: Person) => boolean][] = [
-  ['all', 'Todos', () => true],
-  ['out', 'Faltan', (p) => !p.used_at && !p.cancelled],
+  ['review', 'Por aprobar', (p) => p.status === 'pending'],
+  ['all', 'Todos', ok],
+  ['out', 'Faltan', (p) => ok(p) && !p.used_at && !p.cancelled],
   ['in', 'Dentro', (p) => !!p.used_at],
-  ['pending', 'Sin enviar', (p) => !p.sent_at && !p.cancelled],
-  ['error', 'Con error', (p) => !!p.send_error],
+  ['pending', 'Sin enviar', (p) => ok(p) && !p.sent_at && !p.cancelled],
+  ['error', 'Con error', (p) => ok(p) && !!p.send_error],
+  ['rejected', 'Rechazadas', (p) => p.status === 'rejected'],
 ];
 
 async function readFile(f: File) {
@@ -38,7 +43,7 @@ async function readFile(f: File) {
   }
 }
 const status = (p: Person): [string, string] =>
-  p.cancelled ? ['Anulada', 'off'] : p.used_at ? ['Dentro', 'in'] : p.send_error ? ['Error', 'err'] : p.sent_at ? ['Enviada', 'sent'] : ['Sin enviar', ''];
+  p.status === 'pending' ? ['Por aprobar', 'wait'] : p.status === 'rejected' ? ['Rechazada', 'no'] : p.cancelled ? ['Anulada', 'off'] : p.used_at ? ['Dentro', 'in'] : p.send_error ? ['Error', 'err'] : p.sent_at ? ['Enviada', 'sent'] : ['Sin enviar', ''];
 
 export default function PartyPanel({ id, me }: { id: number; me: Me }) {
   const [party, setParty] = useState<Party | null>(null);
@@ -46,8 +51,10 @@ export default function PartyPanel({ id, me }: { id: number; me: Me }) {
   const [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState('');
   const [type, setType] = useState(0);
+  const [promoters, setPromoters] = useState<{ id: number; name: string }[]>([]);
+  const [promoter, setPromoter] = useState(0);
   const [newType, setNewType] = useState(0);
-  const [sheet, setSheet] = useState<'add' | 'settings' | 'send' | 'type' | null>(null);
+  const [sheet, setSheet] = useState<'add' | 'settings' | 'send' | 'type' | 'review' | 'promoters' | null>(null);
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [openId, setOpenId] = useState<number | null>(null);
   const [list, setList] = useState('');
@@ -59,9 +66,10 @@ export default function PartyPanel({ id, me }: { id: number; me: Me }) {
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    const r = await api<{ people: Person[]; party: Party }>(`/api/attendees?event=${id}`, undefined, 'GET');
+    const r = await api<{ people: Person[]; party: Party; promoters: { id: number; name: string }[] }>(`/api/attendees?event=${id}`, undefined, 'GET');
     setPeople(r.people);
     setParty(r.party);
+    setPromoters(r.promoters);
   }, [id]);
 
   useEffect(() => {
@@ -111,17 +119,19 @@ export default function PartyPanel({ id, me }: { id: number; me: Me }) {
     setMsg(result);
   }
 
-  const active = people.filter((p) => !p.cancelled);
+  const active = people.filter((p) => ok(p) && !p.cancelled);
   const pending = active.filter((p) => !p.sent_at);
   const inside = people.filter((p) => p.used_at);
   const s = search.trim().toLowerCase();
   const typeOf = (p: Person) => party.types.find((x) => x.id === p.type_id);
-  const ofType = people.filter((p) => !type || p.type_id === type);
+  const ofType = people.filter((p) => (!type || p.type_id === type) && (!promoter || p.promoter_id === promoter));
+  const waiting = people.filter((p) => p.status === 'pending').length;
+  const from_ = (p: Person) => promoters.find((x) => x.id === p.promoter_id)?.name;
   const shown = ofType
     .filter(FILTERS.find((f) => f[0] === filter)![2])
     .filter((p) => !s || `${p.name} ${p.dni} ${p.email}`.toLowerCase().includes(s));
   const chosen = people.filter((p) => picked.has(p.id));
-  const selectable = can(me, 'edit') || can(me, 'send');
+  const selectable = can(me, 'edit') || can(me, 'send') || can(me, 'approve');
   const all = shown.length > 0 && shown.every((p) => picked.has(p.id));
   const howMany = (n: number) => `${n} ${n === 1 ? 'persona' : 'personas'}`;
   const toggle = (ids: number[], on: boolean) => {
@@ -144,6 +154,16 @@ export default function PartyPanel({ id, me }: { id: number; me: Me }) {
     await load().catch(() => {});
     setPicked(new Set());
     setMsg(result);
+  }
+  const unapproved = chosen.filter((p) => p.status !== 'approved');
+  /** Aprobar solo a quien lo necesita y, si se pide, enviarle el QR a continuación. */
+  async function approve(send: boolean) {
+    const ids = unapproved.map((p) => p.id);
+    setSheet(null);
+    if (!(await run(() => api('/api/attendees', { eventId: id, ids, action: 'approve' }, 'PUT')))) return;
+    if (send) return sendPicked(ids, true);
+    setPicked(new Set());
+    setMsg({ text: `${howMany(ids.length)} con la entrada aprobada. Falta enviarles el QR.` });
   }
   const allOff = chosen.length > 0 && chosen.every((p) => p.cancelled);
   const current = people.find((p) => p.id === openId);
@@ -173,6 +193,10 @@ export default function PartyPanel({ id, me }: { id: number; me: Me }) {
       {!sheet && !current && note}
       {!party.starts && <p className="error">Falta la fecha. Ponla en Ajustes: sin ella no se pueden enviar ni validar entradas.</p>}
 
+      {waiting > 0 && filter !== 'review' && (
+        <button className="waiting" onClick={() => { setFilter('review'); setType(0); setPromoter(0); setSearch(''); }}><Clock /><span><b>{howMany(waiting)} por aprobar</b>Míralas y decide quién entra.</span></button>
+      )}
+
       <div className="acts">
         {progress ? (
           <Sending sender={sender} />
@@ -182,6 +206,7 @@ export default function PartyPanel({ id, me }: { id: number; me: Me }) {
               <button className="main" disabled={busy} onClick={() => sendAll(pending.map((p) => p.id))}><Send />Enviar {pending.length} {pending.length === 1 ? 'entrada' : 'entradas'}</button>
             )}
             {can(me, 'edit') && <button className={people.length ? '' : 'main'} onClick={() => { setProblems([]); setMsg(null); setSheet('add'); }}><UserPlus />Añadir personas</button>}
+            {me.owner && <button onClick={() => { setMsg(null); setSheet('promoters'); }}><Megaphone />RRPP</button>}
           </>
         )}
       </div>
@@ -198,10 +223,18 @@ export default function PartyPanel({ id, me }: { id: number; me: Me }) {
             </div>
           )}
           <input type="search" aria-label="Buscar" placeholder="Buscar nombre, DNI o correo" value={search} onChange={(e) => setSearch(e.target.value)} />
+          {promoters.length > 0 && (
+            <label className="by">RRPP
+              <select value={promoter} onChange={(e) => setPromoter(Number(e.target.value))}>
+                <option value={0}>Todas las personas</option>
+                {promoters.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+              </select>
+            </label>
+          )}
           <div className="chips">
             {FILTERS.map(([k, label, fn]) => {
               const n = ofType.filter(fn).length;
-              return (k !== 'error' || n > 0) && <button key={k} aria-pressed={filter === k} onClick={() => setFilter(k)}>{label} {n}</button>;
+              return (!['error', 'review', 'rejected'].includes(k) || n > 0 || filter === k) && <button key={k} aria-pressed={filter === k} onClick={() => setFilter(k)}>{label} {n}</button>;
             })}
           </div>
         </div>
@@ -217,7 +250,7 @@ export default function PartyPanel({ id, me }: { id: number; me: Me }) {
             <li key={p.id}>
               {selectable && <input type="checkbox" aria-label={`Elegir a ${p.name}`} checked={picked.has(p.id)} onChange={(e) => toggle([p.id], e.target.checked)} />}
               <button onClick={() => { setMsg(null); setOpenId(p.id); }}>
-                <span className="data"><b>{p.name}</b><span>{p.dni}{!p.dniOk && <em> revisar</em>}</span>{party.types.length > 1 && typeOf(p) && <span><i className="dot" style={{ background: typeOf(p)!.color }} />{typeOf(p)!.name}</span>}</span>
+                <span className="data"><b>{p.name}</b><span>{p.dni}{!p.dniOk && <em> revisar</em>}</span>{party.types.length > 1 && typeOf(p) && <span><i className="dot" style={{ background: typeOf(p)!.color }} />{typeOf(p)!.name}</span>}{from_(p) && <span>De {from_(p)}</span>}{p.known && (p.known.name.toLowerCase() !== p.name.toLowerCase() || p.known.email !== p.email) && <em>En tu registro ese DNI es de {p.known.name}, {p.known.email}</em>}</span>
                 <Status cls={cls} label={label} />
               </button>
             </li>
@@ -230,9 +263,11 @@ export default function PartyPanel({ id, me }: { id: number; me: Me }) {
       {chosen.length > 0 && !progress && (
         <div className="dock tools-dock">
           <span>{chosen.length} {chosen.length === 1 ? 'elegida' : 'elegidas'} <button className="link" onClick={() => setPicked(new Set())}><X />Desmarcar</button></span>
-          {can(me, 'send') && party.starts && !party.past && <button disabled={busy} onClick={() => setSheet('send')}><Send />Enviar QR</button>}
+          {unapproved.length > 0 && can(me, 'approve') && <button disabled={busy} onClick={() => setSheet('review')}><UserCheck />Aprobar</button>}
+          {unapproved.length > 0 && can(me, 'approve') && chosen.some((p) => p.status === 'pending') && <button disabled={busy} onClick={() => confirm(`¿Rechazar a ${nameList(chosen.filter((p) => p.status === 'pending').map((p) => p.name))}? No recibirán el QR. Podrás aprobarlas más tarde.`) && void bulk('PUT', { action: 'reject' }, (n) => `${howMany(n)} con la entrada rechazada.`)}><UserX />Rechazar</button>}
+          {unapproved.length < chosen.length && can(me, 'send') && party.starts && !party.past && <button disabled={busy} onClick={() => setSheet('send')}><Send />Enviar QR</button>}
           {can(me, 'edit') && party.types.length > 1 && <button disabled={busy} onClick={() => setSheet('type')}><Tag />Tipo</button>}
-          {can(me, 'edit') && (allOff
+          {can(me, 'edit') && !unapproved.length && (allOff
             ? <button disabled={busy} onClick={() => void bulk('PUT', { action: 'restore' }, (n) => `${howMany(n)} con la entrada activa otra vez.`)}><RotateCcw />Reactivar</button>
             : <button disabled={busy} onClick={() => confirm(`¿Anular ${chosen.length} ${chosen.length === 1 ? 'entrada' : 'entradas'}? ${nameList(chosen.map((p) => p.name))}.\nNo podrán pasar hasta que las reactives.`) && void bulk('PUT', { action: 'cancel' }, (n) => `${howMany(n)} con la entrada anulada.`)}><Ban />Anular</button>)}
           {me.owner && <button className="bad" disabled={busy} onClick={() => confirm(`¿Quitar a ${howMany(chosen.length)} de esta fiesta? ${nameList(chosen.map((p) => p.name))}.\nSus QR dejarán de valer. Seguirán en tu registro.`) && void bulk('DELETE', {}, (n) => `${howMany(n)} fuera de la fiesta. Siguen en tu registro.`)}><UserMinus />Eliminar</button>}
@@ -240,9 +275,17 @@ export default function PartyPanel({ id, me }: { id: number; me: Me }) {
       )}
       {sheet === 'send' && (
         <Sheet title={`Enviar QR a ${howMany(chosen.length)}`} onClose={() => setSheet(null)}>
-          <SendChoice tickets={chosen.map((p) => ({ id: p.id, sent: !!p.sent_at, closed: p.cancelled || !!p.used_at }))} onSend={(ids, onlyPending) => void sendPicked(ids, onlyPending)} />
+          <SendChoice tickets={chosen.map((p) => ({ id: p.id, sent: !!p.sent_at, closed: p.status !== 'approved' || p.cancelled || !!p.used_at }))} onSend={(ids, onlyPending) => void sendPicked(ids, onlyPending)} />
         </Sheet>
       )}
+      {sheet === 'review' && (
+        <Sheet title={`Aprobar a ${howMany(unapproved.length)}`} onClose={() => setSheet(null)}>
+          <p>{nameList(unapproved.map((p) => p.name))}.</p>
+          {can(me, 'send') && party.starts && !party.past && <button className="main" onClick={() => void approve(true)}><Send />Aprobar y enviar el QR</button>}
+          <button onClick={() => void approve(false)}><UserCheck />Solo aprobar</button>
+        </Sheet>
+      )}
+      {sheet === 'promoters' && <Promoters party={party} onClose={() => { setSheet(null); void load(); }} />}
       {sheet === 'type' && (
         <Sheet title={`Cambiar de tipo a ${howMany(chosen.length)}`} onClose={() => setSheet(null)}>
           <div className="list-pick">
@@ -311,19 +354,21 @@ function PersonSheet({ p, me, types, eventId, dated, busy, run, note, onClose }:
   return (
     <Sheet title={p.name} onClose={onClose}>
       <p>
-        {p.cancelled ? 'Entrada anulada.' : p.used_at ? `Entró el ${hour(p.used_at)}, ${p.used_door}.` : p.send_error ? `No se pudo enviar: ${p.send_error}` : p.sent_at ? `Entrada enviada el ${hour(p.sent_at)}.` : 'Entrada sin enviar.'}
+        {p.status === 'pending' ? 'Se ha apuntado con un enlace y espera tu aprobación.' : p.status === 'rejected' ? 'Rechazada: no recibe el QR ni puede entrar.' : p.cancelled ? 'Entrada anulada.' : p.used_at ? `Entró el ${hour(p.used_at)}, ${p.used_door}.` : p.send_error ? `No se pudo enviar: ${p.send_error}` : p.sent_at ? `Entrada enviada el ${hour(p.sent_at)}.` : 'Entrada sin enviar.'}
         {!p.dniOk && ' La letra del DNI no cuadra; si es un pasaporte, es normal.'}
       </p>
       {mine && <p><i className="dot" style={{ background: mine.color }} /><b>{mine.name}</b>: {kindText(mine).toLowerCase()}, {drinksText(mine.drinks).toLowerCase()}.</p>}
       {note}
       <div className="row">
-        {!p.cancelled && dated && can(me, 'send') && (
+        {p.status !== 'approved' && can(me, 'approve') && <button className="main" disabled={busy} onClick={() => run(() => api('/api/attendees', { eventId, ids: [p.id], action: 'approve' }, 'PUT'), 'Aprobada. Falta enviarle el QR.')}><UserCheck />Aprobar</button>}
+        {p.status === 'pending' && can(me, 'approve') && <button disabled={busy} onClick={() => run(() => api('/api/attendees', { eventId, ids: [p.id], action: 'reject' }, 'PUT'), 'Rechazada.')}><UserX />Rechazar</button>}
+        {p.status === 'approved' && !p.cancelled && dated && can(me, 'send') && (
           <button className="main" disabled={busy} onClick={() => (!p.sent_at || confirm(`Se enviará un QR nuevo a ${p.email} y el anterior dejará de valer. ¿Seguimos?`)) && run(() => api('/api/send', { eventId, id: p.id }), `Enviada a ${p.email}.`)}>
             <Send />{p.sent_at ? 'Reenviar con QR nuevo' : 'Enviar entrada'}
           </button>
         )}
         {p.used_at && me.owner && <button disabled={busy} onClick={() => confirm(`¿Dejar la entrada de ${p.name} sin usar? Podrá volver a entrar con su QR.`) && act('undo', 'Entrada sin usar otra vez.')}><Undo2 />Deshacer entrada</button>}
-        {can(me, 'edit') && (p.cancelled ? <button disabled={busy} onClick={() => act('restore', 'Entrada activa.')}><RotateCcw />Reactivar</button> : <button disabled={busy} onClick={() => act('cancel', 'Entrada anulada.')}><Ban />Anular</button>)}
+        {p.status === 'approved' && can(me, 'edit') && (p.cancelled ? <button disabled={busy} onClick={() => act('restore', 'Entrada activa.')}><RotateCcw />Reactivar</button> : <button disabled={busy} onClick={() => act('cancel', 'Entrada anulada.')}><Ban />Anular</button>)}
       </div>
       {can(me, 'edit') ? <form className="part" onSubmit={(e) => { e.preventDefault(); void run(() => api('/api/attendees', { action: 'edit', id: p.id, ...v }, 'PATCH'), 'Cambios guardados.'); }}>
         <label>Nombre<input value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} required /></label>

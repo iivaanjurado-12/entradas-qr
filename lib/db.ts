@@ -1,4 +1,4 @@
-import { Pool, type QueryResultRow } from 'pg';
+import { Pool, type PoolClient, type QueryResultRow } from 'pg';
 
 const V1 = `
 SELECT pg_advisory_xact_lock(74210001);
@@ -127,16 +127,34 @@ INSERT INTO ticket_types (event_id, name, color, kind)
 UPDATE attendees a SET type_id = t.id FROM ticket_types t WHERE t.event_id = a.event_id AND a.type_id IS NULL;
 `;
 
+// Versión 6: RRPP con enlace para apuntarse, y aprobación. Quien ya estaba en una lista queda aprobado.
+const V6 = `
+CREATE TABLE IF NOT EXISTS promoters (
+  id          SERIAL PRIMARY KEY,
+  event_id    INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  name        TEXT NOT NULL,
+  token       TEXT NOT NULL UNIQUE,
+  active      BOOLEAN NOT NULL DEFAULT TRUE,
+  quota       INTEGER,
+  type_id     INTEGER REFERENCES ticket_types(id) ON DELETE SET NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS promoters_event ON promoters (event_id);
+ALTER TABLE events ADD COLUMN IF NOT EXISTS signup BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE attendees ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'approved' CHECK (status IN ('pending', 'approved', 'rejected'));
+ALTER TABLE attendees ADD COLUMN IF NOT EXISTS promoter_id INTEGER REFERENCES promoters(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS attendees_promoter ON attendees (promoter_id);
+`;
+
 /** Crea o actualiza las tablas. Todo va en una transacción: o se aplica entero o nada. */
 async function migrate(pool: Pool) {
-  const { rows } = await pool.query(`SELECT to_regclass('ticket_types') IS NOT NULL AS done`);
-  if (!rows[0].done) await pool.query(V1 + V2 + V3 + V4 + V5);
+  const { rows } = await pool.query(`SELECT to_regclass('promoters') IS NOT NULL AS done`);
+  if (!rows[0].done) await pool.query(V1 + V2 + V3 + V4 + V5 + V6);
 }
 
 const g = globalThis as unknown as { pool?: Pool; ready?: Promise<unknown> };
 
-/** Lanza una consulta. La primera vez crea las tablas si no existen. */
-export async function q<T extends QueryResultRow>(text: string, params: unknown[] = []) {
+async function ready() {
   if (!process.env.DATABASE_URL) throw new Error('Falta la variable DATABASE_URL');
   g.pool ??= new Pool({
     connectionString: process.env.DATABASE_URL,
@@ -149,7 +167,28 @@ export async function q<T extends QueryResultRow>(text: string, params: unknown[
     throw e;
   });
   await g.ready;
-  return g.pool.query<T>(text, params);
+  return g.pool;
+}
+
+/** Lanza una consulta. La primera vez crea las tablas si no existen. */
+export async function q<T extends QueryResultRow>(text: string, params: unknown[] = []) {
+  return (await ready()).query<T>(text, params);
+}
+
+/** Varias consultas que se aplican todas o ninguna. */
+export async function tx<T>(fn: (c: PoolClient) => Promise<T>) {
+  const c = await (await ready()).connect();
+  try {
+    await c.query('BEGIN');
+    const out = await fn(c);
+    await c.query('COMMIT');
+    return out;
+  } catch (e) {
+    await c.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    c.release();
+  }
 }
 
 export type Attendee = {
@@ -157,6 +196,8 @@ export type Attendee = {
   event_id: number;
   person_id: number | null;
   type_id: number | null;
+  status: 'pending' | 'approved' | 'rejected';
+  promoter_id: number | null;
   name: string;
   dni: string;
   email: string;

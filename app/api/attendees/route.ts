@@ -11,16 +11,19 @@ export const GET = route('view', async (_b, who, req) => {
   const party = await getParty(Number(new URL(req.url).searchParams.get('event')));
   if (!party || !sees(who, party.id)) throw new UserError('Esa fiesta ya no existe', 404);
   // El código del QR no sale nunca al navegador.
-  const { rows } = await q<Attendee>(
-    'SELECT id, name, dni, email, cancelled, sent_at, send_error, used_at, used_door, type_id FROM attendees WHERE event_id = $1 ORDER BY name, id',
+  const { rows } = await q<Attendee & { known: { name: string; email: string } | null }>(
+    `SELECT a.id, a.name, a.dni, a.email, a.cancelled, a.sent_at, a.send_error, a.used_at, a.used_door, a.type_id, a.status, a.promoter_id,
+       CASE WHEN a.status = 'pending' AND p.id IS NOT NULL THEN json_build_object('name', p.name, 'email', p.email) END AS known
+     FROM attendees a LEFT JOIN people p ON p.dni = a.dni WHERE a.event_id = $1 ORDER BY a.name, a.id`,
     [party.id],
   );
   return { people: rows.map((a) => ({
     ...a,
     dniOk: dniOk(a.dni),
     dni: can(who, 'dni') ? a.dni : maskDni(a.dni),
-    email: can(who, 'edit') || can(who, 'send') ? a.email : '',
-  })), party };
+    email: can(who, 'edit') || can(who, 'send') || can(who, 'approve') ? a.email : '',
+    known: who.owner ? a.known : null,
+  })), party, promoters: (await q('SELECT id, name FROM promoters WHERE event_id = $1 ORDER BY name', [party.id])).rows };
 });
 
 export const POST = route<{ eventId: number; text?: string; personIds?: number[]; typeId?: number }>('edit', async (b, who) => {
@@ -116,10 +119,12 @@ export const DELETE = route<{ ids: number[] }>('owner', async (b) => {
   return { done: rowCount ?? 0 };
 });
 
-/** La misma operación sobre varias personas de una fiesta: anular, reactivar o cambiar de tipo. */
-export const PUT = route<{ eventId: number; ids: number[]; action: string; typeId?: number }>('edit', async (b, who) => {
+/** La misma operación sobre varias personas de una fiesta: aprobar, rechazar, anular, reactivar o cambiar de tipo. */
+export const PUT = route<{ eventId: number; ids: number[]; action: string; typeId?: number }>('view', async (b, who) => {
   const party = await getParty(Number(b.eventId));
   if (!party || !sees(who, party.id)) throw new UserError('Esa fiesta ya no existe', 404);
+  const review = b.action === 'approve' || b.action === 'reject';
+  if (!can(who, review ? 'approve' : 'edit')) throw new UserError('No tienes permiso para esto', 403);
   const where = 'WHERE event_id = $1 AND id = ANY ($2::int[])';
   const args = [party.id, toIds(b.ids)];
   let n: number | null;
@@ -128,6 +133,10 @@ export const PUT = route<{ eventId: number; ids: number[]; action: string; typeI
   else if (b.action === 'type') {
     if (!party.types.some((x) => x.id === b.typeId)) throw new UserError('Ese tipo de entrada ya no existe');
     n = (await q(`UPDATE attendees SET type_id = $3 ${where}`, [...args, b.typeId])).rowCount;
-  } else throw new UserError('Acción desconocida');
+  } else if (b.action === 'approve') {
+    n = (await q(`UPDATE attendees SET status = 'approved' ${where} AND status <> 'approved'`, args)).rowCount;
+    await syncPeople(party.id);
+  } else if (b.action === 'reject') n = (await q(`UPDATE attendees SET status = 'rejected' ${where} AND status = 'pending'`, args)).rowCount;
+  else throw new UserError('Acción desconocida');
   return { done: n ?? 0 };
 });

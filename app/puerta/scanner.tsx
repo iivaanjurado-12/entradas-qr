@@ -1,5 +1,5 @@
 'use client';
-import { ArrowRight, Ban, Banknote, CalendarX, Camera, Check, CircleCheck, CupSoda, Gift, CircleX, History, LayoutGrid, LogOut, RefreshCw, UserCheck, UserX, WifiOff, type LucideIcon } from 'lucide-react';
+import { ArrowRight, Ban, Banknote, CalendarX, Camera, Check, CircleCheck, CupSoda, Gift, CircleX, Clock, History, LayoutGrid, LogOut, RefreshCw, UserCheck, UserX, WifiOff, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
 import Cover from '@/components/cover';
@@ -9,7 +9,7 @@ import { can, type Me } from '@/lib/perms';
 import { drinksText, kindText, type TypeInfo } from '@/lib/types';
 
 type Person = { id: number; name: string; dni: string; usedAt: string | null; usedDoor: string | null };
-type Result = 'valid' | 'used' | 'cancelled' | 'unknown' | 'other' | 'date';
+type Result = 'valid' | 'used' | 'cancelled' | 'unknown' | 'other' | 'date' | 'pending';
 type TicketParty = { name: string; starts: string | null; ends: string | null; color: string; past: boolean };
 type Key = { token: string } | { id: number };
 type View =
@@ -19,9 +19,9 @@ type View =
   | { kind: 'result'; result: Result; person: Person | null; party?: TicketParty | null; type?: TypeInfo | null; scanId: string };
 type Found = { id: number; name: string; dni: string; usedAt: string | null; cancelled: boolean; party: string; open: boolean; starts: string | null; type: string | null; typeColor: string | null };
 
-const TITLE: Record<Result, string> = { valid: 'VÁLIDA', used: 'YA USADA', cancelled: 'ANULADA', unknown: 'NO EXISTE', other: 'OTRA FIESTA', date: 'NO ES HOY' };
+const TITLE: Record<Result, string> = { valid: 'VÁLIDA', used: 'YA USADA', cancelled: 'ANULADA', unknown: 'NO EXISTE', other: 'OTRA FIESTA', date: 'NO ES HOY', pending: 'SIN APROBAR' };
 
-const ICON: Record<Result, LucideIcon> = { valid: CircleCheck, used: History, cancelled: Ban, unknown: CircleX, other: CalendarX, date: CalendarX };
+const ICON: Record<Result, LucideIcon> = { valid: CircleCheck, used: History, cancelled: Ban, unknown: CircleX, other: CalendarX, date: CalendarX, pending: Clock };
 
 const Drink = ({ n }: { n: number }) => (n ? <CupSoda /> : <Ban />);
 
@@ -322,6 +322,7 @@ export default function Scanner({ me }: { me: Me }) {
               {view.result === 'cancelled' && <p>La organización ha anulado esta entrada.</p>}
               {view.result === 'other' && <p>No dejes pasar. {view.person ? 'Su entrada es para la otra fiesta de hoy.' : 'Su entrada es de una fiesta que no controlas.'} No se ha gastado.</p>}
               {view.result === 'date' && <p>No dejes pasar. {view.party?.past ? 'Su entrada era para una fiesta que ya pasó.' : 'El QR es bueno, pero para otra fecha. No se ha gastado.'}</p>}
+              {view.result === 'pending' && <p>No dejes pasar. La organización no ha aprobado a esta persona.</p>}
               {view.result === 'unknown' && <p>Este QR es falso o ya no vale.</p>}
               {notice && <p><b>{notice}</b></p>}
               <div className="actions">

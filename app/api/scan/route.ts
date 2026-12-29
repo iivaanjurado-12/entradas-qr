@@ -46,7 +46,7 @@ export const POST = route<Body>('scan', async (b, who) => {
     `UPDATE attendees a SET used_at = now(), used_door = $2, used_scan = $3 FROM events e
      WHERE ${where} AND e.id = a.event_id AND ${OPEN} AND ($4::int IS NULL OR a.event_id = $4)
        AND ($5::int[] IS NULL OR a.event_id = ANY($5))
-       AND a.used_at IS NULL AND NOT a.cancelled RETURNING a.*`,
+       AND a.used_at IS NULL AND NOT a.cancelled AND a.status = 'approved' RETURNING a.*`,
     [key, who.name, scanId, only, who.events],
   );
   if (hit.rows[0]) {
@@ -68,7 +68,7 @@ export const POST = route<Body>('scan', async (b, who) => {
   const type = await typeOf(a);
   // Mismo escaneo repetido porque se cortó la conexión: sigue siendo válido.
   if (a.used_at && a.used_scan === scanId) return { result: 'valid', person: view(a, who), party, type };
-  const result = !party?.open ? 'date' : only !== null && a.event_id !== only ? 'other' : a.cancelled ? 'cancelled' : 'used';
+  const result = !party?.open ? 'date' : only !== null && a.event_id !== only ? 'other' : a.status !== 'approved' ? 'pending' : a.cancelled ? 'cancelled' : 'used';
   await log(a, result, who);
   return { result, person: view(a, who), party, type };
 });

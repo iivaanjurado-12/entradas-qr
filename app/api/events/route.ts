@@ -4,7 +4,7 @@ import { q } from '@/lib/db';
 import { syncPeople } from '@/lib/registry';
 import { plain, TYPE_COLORS } from '@/lib/types';
 
-type Body = { id?: number; name?: string; date?: string; from?: string; to?: string; place?: string; message?: string; color?: string; poster?: string | null; types?: TypeBody[] };
+type Body = { id?: number; name?: string; date?: string; from?: string; to?: string; place?: string; message?: string; color?: string; poster?: string | null; types?: TypeBody[]; signup?: boolean };
 type TypeBody = { id?: number | null; name?: string; color?: string; drinks?: number; kind?: string; price?: number | null };
 const t = (s: unknown, n: number) => String(s ?? '').trim().slice(0, n);
 
@@ -40,7 +40,7 @@ async function saveTypes(eventId: number, types: ReturnType<typeof readTypes>) {
       [eventId, JSON.stringify(types), types.flatMap((x) => (x.id === null ? [] : [x.id]))],
     );
   } catch (e) {
-    if ((e as { code?: string }).code === '23503') throw new UserError('No puedes quitar un tipo de entrada que tiene gente. Cámbiala antes de tipo.');
+    if ((e as { code?: string }).code === '23503') throw new UserError('No puedes quitar un tipo de entrada que tiene gente, aunque esté por aprobar. Cámbiala antes de tipo.');
     throw e;
   }
 }
@@ -81,6 +81,7 @@ export const POST = route<Body>('owner', async (b) => {
       );
   if (!rows[0]) throw new UserError('Esa fiesta ya no existe', 404);
   if (!b.id) await saveTypes(rows[0].id, types!);
+  if (typeof b.signup === 'boolean') await q('UPDATE events SET signup = $2 WHERE id = $1', [rows[0].id, b.signup]);
   if (b.poster !== undefined) await q('UPDATE events SET poster = $2, poster_v = poster_v + 1 WHERE id = $1', [rows[0].id, poster]);
   return { id: rows[0].id };
 });

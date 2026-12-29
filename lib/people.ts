@@ -1,4 +1,7 @@
 import { randomBytes } from 'node:crypto';
+import { cleanDni, isEmail } from './validate';
+
+export { cleanDni, dniOk, isEmail } from './validate';
 
 const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
@@ -7,17 +10,6 @@ const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
  * Solo letras y números para que los lectores USB no fallen por el idioma del teclado.
  */
 export const newToken = () => Array.from(randomBytes(26), (b) => B32[b & 31]).join('');
-
-export const cleanDni = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
-export const isEmail = (s: string) => /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]{2,}$/.test(s);
-
-/** true si es un DNI/NIE con la letra correcta. */
-export function dniOk(dni: string) {
-  const m = /^([XYZ]?)(\d{7,8})([A-Z])$/.exec(dni);
-  if (!m || m[1].length + m[2].length !== 8) return false;
-  const n = Number((m[1] ? 'XYZ'.indexOf(m[1]) : '') + m[2]);
-  return 'TRWAGMYFPDXBNJZSQVHLCKE'[n % 23] === m[3];
-}
 
 function splitLine(line: string, sep: string) {
   const out: string[] = [];

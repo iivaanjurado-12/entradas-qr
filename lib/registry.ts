@@ -1,21 +1,30 @@
 import { q } from './db';
 
-/** Pasa al registro a la gente nueva de una fiesta. Si ya estaba, se queda con el nombre y correo más recientes. */
+/**
+ * Pasa al registro a la gente aprobada de una fiesta. Si ya estaba, se queda con el nombre y correo más recientes,
+ * salvo los de quien se apuntó con un enlace: nadie de fuera puede cambiar los datos de tu registro.
+ */
 export async function syncPeople(eventId: number) {
+  const rows = `SELECT dni, name, email FROM attendees WHERE event_id = $1 AND person_id IS NULL AND status = 'approved'`;
   await q(
-    `INSERT INTO people (dni, name, email) SELECT dni, name, email FROM attendees WHERE event_id = $1 AND person_id IS NULL
+    `INSERT INTO people (dni, name, email) ${rows} AND promoter_id IS NULL
      ON CONFLICT (dni) DO UPDATE SET name = EXCLUDED.name, email = EXCLUDED.email`,
     [eventId],
   );
-  await q('UPDATE attendees a SET person_id = p.id FROM people p WHERE p.dni = a.dni AND a.person_id IS NULL AND a.event_id = $1', [eventId]);
+  await q(`INSERT INTO people (dni, name, email) ${rows} ON CONFLICT (dni) DO NOTHING`, [eventId]);
+  await q(
+    `UPDATE attendees a SET person_id = p.id FROM people p
+     WHERE p.dni = a.dni AND a.person_id IS NULL AND a.status = 'approved' AND a.event_id = $1`,
+    [eventId],
+  );
 }
 
 /** Tras corregir a alguien en una fiesta, corrige también su ficha del registro. */
 export async function movePerson(attendeeId: number) {
-  const a = (await q<{ person_id: number | null; event_id: number; dni: string; name: string; email: string }>(
-    'SELECT person_id, event_id, dni, name, email FROM attendees WHERE id = $1', [attendeeId],
+  const a = (await q<{ person_id: number | null; event_id: number; dni: string; name: string; email: string; status: string }>(
+    'SELECT status, person_id, event_id, dni, name, email FROM attendees WHERE id = $1', [attendeeId],
   )).rows[0];
-  if (!a) return;
+  if (!a || a.status !== 'approved') return;
   // DNI corregido: la ficha cambia de DNI si solo se usaba aquí y el nuevo no existe ya.
   await q(
     `UPDATE people p SET dni = $2 WHERE p.id = $1 AND p.dni <> $2
