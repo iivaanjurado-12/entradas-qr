@@ -1,13 +1,14 @@
 'use client';
-import { ArrowLeft, Ban, CalendarDays, Check, ClipboardList, MapPin, RotateCcw, ScanQrCode, Send, Settings, Undo2, Upload, UserMinus, UserPlus, Users } from 'lucide-react';
+import { ArrowLeft, Ban, CalendarDays, Check, ClipboardList, MapPin, RotateCcw, ScanQrCode, Send, Settings, Tag, Undo2, Upload, UserMinus, UserPlus, Users, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import Cover from '@/components/cover';
+import SendChoice from '@/components/send-choice';
 import Status from '@/components/status';
 import PartySettings from '@/components/party-settings';
 import PickPeople from '@/components/pick-people';
 import Sheet from '@/components/sheet';
 import { Sending, useSender } from '@/components/sender';
-import { api, hour } from '@/lib/client';
+import { api, hour, nameList } from '@/lib/client';
 import { ink, when } from '@/lib/dates';
 import type { Party } from '@/lib/events';
 import { can, type Me } from '@/lib/perms';
@@ -46,7 +47,8 @@ export default function PartyPanel({ id, me }: { id: number; me: Me }) {
   const [search, setSearch] = useState('');
   const [type, setType] = useState(0);
   const [newType, setNewType] = useState(0);
-  const [sheet, setSheet] = useState<'add' | 'settings' | null>(null);
+  const [sheet, setSheet] = useState<'add' | 'settings' | 'send' | 'type' | null>(null);
+  const [picked, setPicked] = useState<Set<number>>(new Set());
   const [openId, setOpenId] = useState<number | null>(null);
   const [list, setList] = useState('');
   const [problems, setProblems] = useState<string[]>([]);
@@ -118,11 +120,37 @@ export default function PartyPanel({ id, me }: { id: number; me: Me }) {
   const shown = ofType
     .filter(FILTERS.find((f) => f[0] === filter)![2])
     .filter((p) => !s || `${p.name} ${p.dni} ${p.email}`.toLowerCase().includes(s));
+  const chosen = people.filter((p) => picked.has(p.id));
+  const selectable = can(me, 'edit') || can(me, 'send');
+  const all = shown.length > 0 && shown.every((p) => picked.has(p.id));
+  const howMany = (n: number) => `${n} ${n === 1 ? 'persona' : 'personas'}`;
+  const toggle = (ids: number[], on: boolean) => {
+    const n = new Set(picked);
+    ids.forEach((i) => (on ? n.add(i) : n.delete(i)));
+    setPicked(n);
+  };
+  /** Una sola llamada para todas las elegidas. */
+  async function bulk(method: 'PUT' | 'DELETE', body: object, ok: (n: number) => string) {
+    let n = 0;
+    setSheet(null);
+    if (!(await run(async () => { n = (await api<{ done: number }>('/api/attendees', { eventId: id, ids: chosen.map((p) => p.id), ...body }, method)).done; }))) return;
+    setPicked(new Set());
+    setMsg({ text: ok(n) });
+  }
+  async function sendPicked(ids: number[], onlyPending: boolean) {
+    setSheet(null);
+    setMsg(null);
+    const result = await sender.send(id, ids, onlyPending);
+    await load().catch(() => {});
+    setPicked(new Set());
+    setMsg(result);
+  }
+  const allOff = chosen.length > 0 && chosen.every((p) => p.cancelled);
   const current = people.find((p) => p.id === openId);
   const note = msg && <p className={msg.bad ? 'error' : 'notice'} role="status">{msg.text}</p>;
 
   return (
-    <main className="wide party" style={{ '--c': party.color, '--ink': ink(party.color) } as React.CSSProperties}>
+    <main className={`wide party ${picked.size ? 'with-dock' : ''}`} style={{ '--c': party.color, '--ink': ink(party.color) } as React.CSSProperties}>
       <header className="bar">
         <a href="/panel"><ArrowLeft />Tus fiestas</a>
         <nav>
@@ -179,11 +207,15 @@ export default function PartyPanel({ id, me }: { id: number; me: Me }) {
         </div>
       )}
 
-      <ul className="people">
+      {selectable && shown.length > 0 && (
+        <label className="pick-all"><input type="checkbox" checked={all} onChange={() => toggle(shown.map((p) => p.id), !all)} />Elegir {shown.length === 1 ? 'a la única' : `a las ${shown.length}`}</label>
+      )}
+      <ul className={`people ${selectable ? 'picking' : ''}`}>
         {shown.map((p) => {
           const [label, cls] = status(p);
           return (
             <li key={p.id}>
+              {selectable && <input type="checkbox" aria-label={`Elegir a ${p.name}`} checked={picked.has(p.id)} onChange={(e) => toggle([p.id], e.target.checked)} />}
               <button onClick={() => { setMsg(null); setOpenId(p.id); }}>
                 <span className="data"><b>{p.name}</b><span>{p.dni}{!p.dniOk && <em> revisar</em>}</span>{party.types.length > 1 && typeOf(p) && <span><i className="dot" style={{ background: typeOf(p)!.color }} />{typeOf(p)!.name}</span>}</span>
                 <Status cls={cls} label={label} />
@@ -195,6 +227,34 @@ export default function PartyPanel({ id, me }: { id: number; me: Me }) {
       {people.length === 0 && <p className="empty">Todavía no hay nadie en la lista.</p>}
       {people.length > 0 && shown.length === 0 && <p className="empty">Nadie coincide con ese filtro.</p>}
 
+      {chosen.length > 0 && !progress && (
+        <div className="dock tools-dock">
+          <span>{chosen.length} {chosen.length === 1 ? 'elegida' : 'elegidas'} <button className="link" onClick={() => setPicked(new Set())}><X />Quitar</button></span>
+          {can(me, 'send') && party.starts && !party.past && <button disabled={busy} onClick={() => setSheet('send')}><Send />Enviar QR</button>}
+          {can(me, 'edit') && party.types.length > 1 && <button disabled={busy} onClick={() => setSheet('type')}><Tag />Tipo</button>}
+          {can(me, 'edit') && (allOff
+            ? <button disabled={busy} onClick={() => void bulk('PUT', { action: 'restore' }, (n) => `${howMany(n)} con la entrada activa otra vez.`)}><RotateCcw />Reactivar</button>
+            : <button disabled={busy} onClick={() => confirm(`¿Anular ${chosen.length} ${chosen.length === 1 ? 'entrada' : 'entradas'}? ${nameList(chosen.map((p) => p.name))}.\nNo podrán pasar hasta que las reactives.`) && void bulk('PUT', { action: 'cancel' }, (n) => `${howMany(n)} con la entrada anulada.`)}><Ban />Anular</button>)}
+          {me.owner && <button className="bad" disabled={busy} onClick={() => confirm(`¿Quitar a ${howMany(chosen.length)} de esta fiesta? ${nameList(chosen.map((p) => p.name))}.\nSus QR dejarán de valer. Seguirán en tu registro.`) && void bulk('DELETE', {}, (n) => `${howMany(n)} fuera de la fiesta. Siguen en tu registro.`)}><UserMinus />Eliminar</button>}
+        </div>
+      )}
+      {sheet === 'send' && (
+        <Sheet title={`Enviar QR a ${howMany(chosen.length)}`} onClose={() => setSheet(null)}>
+          <SendChoice tickets={chosen.map((p) => ({ id: p.id, sent: !!p.sent_at, closed: p.cancelled || !!p.used_at }))} onSend={(ids, onlyPending) => void sendPicked(ids, onlyPending)} />
+        </Sheet>
+      )}
+      {sheet === 'type' && (
+        <Sheet title={`Cambiar de tipo a ${howMany(chosen.length)}`} onClose={() => setSheet(null)}>
+          <div className="list-pick">
+            {party.types.map((x) => (
+              <button key={x.id} onClick={() => void bulk('PUT', { action: 'type', typeId: x.id }, (n) => `${howMany(n)} con entrada ${x.name}.`)}>
+                <i className="dot" style={{ background: x.color }} /><span><b>{x.name}</b>{kindText(x)}, {drinksText(x.drinks).toLowerCase()}</span>
+              </button>
+            ))}
+          </div>
+          <p className="hint">Sus QR siguen valiendo. Si ya recibieron el correo, ahí seguirá saliendo el tipo antiguo.</p>
+        </Sheet>
+      )}
       {sheet === 'add' && (
         <Sheet title="Añadir personas" onClose={() => setSheet(null)}>
           {me.owner && <div className="seg">
@@ -275,7 +335,7 @@ function PersonSheet({ p, me, types, eventId, dated, busy, run, note, onClose }:
         <button disabled={busy || !changed}><Check />Guardar cambios</button>
       </form> : <p>DNI {p.dni}{p.email && <><br />{p.email}</>}</p>}
       {me.owner && <div className="part danger">
-        <button className="link bad" disabled={busy} onClick={async () => { if (confirm(`¿Quitar a ${p.name} de esta fiesta? Su QR dejará de valer. Seguirá en tu registro.`) && (await run(() => api('/api/attendees', { id: p.id }, 'DELETE'), 'Persona quitada de la fiesta.'))) onClose(); }}><UserMinus />Quitar de esta fiesta</button>
+        <button className="link bad" disabled={busy} onClick={async () => { if (confirm(`¿Quitar a ${p.name} de esta fiesta? Su QR dejará de valer. Seguirá en tu registro.`) && (await run(() => api('/api/attendees', { ids: [p.id] }, 'DELETE'), 'Persona quitada de la fiesta.'))) onClose(); }}><UserMinus />Quitar de esta fiesta</button>
       </div>}
     </Sheet>
   );

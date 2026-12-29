@@ -234,3 +234,11 @@ input[type=search] { padding-left: 44px; background: #0b0b0d url("data:image/svg
 .choose > div { display: grid; padding: 14px; background: #0b0b0d; border: 1px solid var(--line); border-radius: 10px; }
 .choose .row { margin-top: 10px; }
 .choose .row button { display: inline-flex; background: var(--card); }
+
+/* Barra de acciones sobre las personas elegidas */
+.tools-dock > button { flex-direction: column; gap: 4px; min-height: 62px; padding: 8px 4px; font-size: 14px; line-height: 1.15; background: #0b0b0d; }
+.list-pick { display: grid; gap: 10px; }
+.list-pick button { justify-content: flex-start; gap: 12px; text-align: left; background: #0b0b0d; font-weight: 400; }
+.list-pick span { display: grid; } .list-pick b { font-size: 17px; }
+.list-pick .dot { width: 18px; height: 18px; margin: 0; }
+@media (min-width: 720px) { .tools-dock > button { flex-direction: row; gap: 8px; min-height: 48px; padding: 11px 18px; font-size: 16px; } }

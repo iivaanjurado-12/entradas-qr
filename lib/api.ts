@@ -37,3 +37,10 @@ export function route<B = Record<string, unknown>>(
     }
   };
 }
+
+/** Lista de identificadores que llega del navegador. */
+export function toIds(v: unknown) {
+  const ids = Array.isArray(v) ? v.map(Number).filter((n) => Number.isInteger(n) && n > 0 && n < 2 ** 31) : [];
+  if (!ids.length) throw new UserError('No has elegido a nadie');
+  return ids.slice(0, 5000);
+}

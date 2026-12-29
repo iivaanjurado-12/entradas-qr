@@ -1,4 +1,4 @@
-import { route, UserError } from '@/lib/api';
+import { route, toIds, UserError } from '@/lib/api';
 import { sees } from '@/lib/auth';
 import { cleanDni, dniOk, isEmail, newToken, parsePeople } from '@/lib/people';
 import { getParty } from '@/lib/events';
@@ -110,6 +110,24 @@ export const PATCH = route<{ id: number; action: string; name?: string; dni?: st
   } else throw new UserError('Acción desconocida');
 });
 
-export const DELETE = route<{ id: number }>('owner', async (b) => {
-  await q('DELETE FROM attendees WHERE id = $1', [Number(b.id)]);
+/** Quita a varias personas de su fiesta. Siguen en el registro. */
+export const DELETE = route<{ ids: number[] }>('owner', async (b) => {
+  const { rowCount } = await q('DELETE FROM attendees WHERE id = ANY ($1::int[])', [toIds(b.ids)]);
+  return { done: rowCount ?? 0 };
+});
+
+/** La misma operación sobre varias personas de una fiesta: anular, reactivar o cambiar de tipo. */
+export const PUT = route<{ eventId: number; ids: number[]; action: string; typeId?: number }>('edit', async (b, who) => {
+  const party = await getParty(Number(b.eventId));
+  if (!party || !sees(who, party.id)) throw new UserError('Esa fiesta ya no existe', 404);
+  const where = 'WHERE event_id = $1 AND id = ANY ($2::int[])';
+  const args = [party.id, toIds(b.ids)];
+  let n: number | null;
+  if (b.action === 'cancel') n = (await q(`UPDATE attendees SET cancelled = TRUE ${where} AND NOT cancelled`, args)).rowCount;
+  else if (b.action === 'restore') n = (await q(`UPDATE attendees SET cancelled = FALSE ${where} AND cancelled`, args)).rowCount;
+  else if (b.action === 'type') {
+    if (!party.types.some((x) => x.id === b.typeId)) throw new UserError('Ese tipo de entrada ya no existe');
+    n = (await q(`UPDATE attendees SET type_id = $3 ${where}`, [...args, b.typeId])).rowCount;
+  } else throw new UserError('Acción desconocida');
+  return { done: n ?? 0 };
 });

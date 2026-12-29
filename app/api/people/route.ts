@@ -1,4 +1,4 @@
-import { route, UserError } from '@/lib/api';
+import { route, toIds, UserError } from '@/lib/api';
 import { q } from '@/lib/db';
 import { listParties } from '@/lib/events';
 import { cleanDni, isEmail, newToken } from '@/lib/people';
@@ -22,7 +22,8 @@ export const PATCH = route<{ id: number; name: string; dni: string; email: strin
   }
 });
 
-/** Borra a la persona de todas partes: registro, historial y fiestas. Sus QR dejan de valer. */
-export const DELETE = route<{ id: number }>('owner', async (b) => {
-  await q('DELETE FROM people WHERE id = $1', [Number(b.id)]);
+/** Borra a las personas de todas partes: registro, historial y fiestas. Sus QR dejan de valer. */
+export const DELETE = route<{ ids: number[] }>('owner', async (b) => {
+  const { rowCount } = await q('DELETE FROM people WHERE id = ANY ($1::int[])', [toIds(b.ids)]);
+  return { done: rowCount ?? 0 };
 });

@@ -58,7 +58,7 @@ En **Accesos** creas un enlace personal para cada persona, con sus permisos y la
 
 ## Registro de personas
 
-Todo el que entra en una lista queda en **Personas**, con las fiestas en las que ha estado y si entró. Se conserva aunque borres la fiesta. Desde ahí se corrigen sus datos, se añaden a fiestas y se les envía o reenvía la entrada, de una en una o en grupo, con filtros por fiesta y por estado del correo. Para una fiesta nueva, en **Añadir personas > De tu registro** eliges a quién añadir. Si alguien pide que borres sus datos, **Borrar del registro y de todas las fiestas** lo elimina de todas partes.
+Todo el que entra en una lista queda en **Personas**, con las fiestas en las que ha estado y si entró. Se conserva aunque borres la fiesta. Desde ahí se corrigen sus datos, se añaden a fiestas y se les envía o reenvía la entrada, de una en una o en grupo, y se eliminan. Hay filtros por fiesta y por estado del correo. Para una fiesta nueva, en **Añadir personas > De tu registro** eliges a quién añadir. Si alguien pide que borres sus datos, **Borrar del registro y de todas las fiestas** lo elimina de todas partes.
 
 ## Reenviar una entrada
 
