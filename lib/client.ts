@@ -1,3 +1,10 @@
+/** Error que ha contestado el servidor. Los demás son cortes de conexión. */
+export class ApiError extends Error {
+  constructor(message: string, public status: number) {
+    super(message);
+  }
+}
+
 /** Llamada JSON desde el navegador. Lanza un Error con el mensaje del servidor. */
 export async function api<T = Record<string, unknown>>(url: string, body?: unknown, method = 'POST', timeout = 70_000) {
   const res = await fetch(url, {
@@ -6,11 +13,12 @@ export async function api<T = Record<string, unknown>>(url: string, body?: unkno
     body: method === 'GET' ? undefined : JSON.stringify(body ?? {}),
     signal: AbortSignal.timeout(timeout),
   });
-  const data = await res.json().catch(() => ({ error: 'Respuesta no válida del servidor' }));
+  // Una wifi con página de inicio de sesión responde "bien" pero con otra cosa: cuenta como sin conexión.
+  const data = await res.json().catch(() => { throw new Error('Respuesta no válida del servidor'); });
   if (res.status === 401 && !url.endsWith('/login')) {
     location.href = `/login${location.pathname.startsWith('/panel') ? '?a=panel' : ''}`;
   }
-  if (!res.ok) throw new Error(data.error ?? 'Error del servidor');
+  if (!res.ok) throw new ApiError(data.error ?? 'Error del servidor', res.status);
   return data as T;
 }
 export const hour = (d: string) =>

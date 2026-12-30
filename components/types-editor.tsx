@@ -38,6 +38,7 @@ export default function TypesEditor({ types, onChange }: { types: Draft[]; onCha
               <button type="button" aria-pressed={t.kind === 'paid'} onClick={() => set(t.key, { kind: 'paid' })}><Banknote />De pago</button>
             </div>
             {t.kind === 'paid' && <label>Precio en euros (opcional)<input inputMode="decimal" value={t.price} onChange={(e) => set(t.key, { price: e.target.value })} placeholder="10" /></label>}
+            {t.kind === 'paid' && <p className="hint">{t.price.trim() ? 'Nadie entra sin pagar: la puerta avisa si está pendiente.' : 'Sin precio, la puerta no avisa de los pagos pendientes.'}</p>}
             <label className="check"><input type="checkbox" checked={t.drinks > 0} onChange={(e) => set(t.key, { drinks: e.target.checked ? 1 : 0 })} /><CupSoda />Con consumición</label>
             {t.drinks > 0 && (
               <div className="step">

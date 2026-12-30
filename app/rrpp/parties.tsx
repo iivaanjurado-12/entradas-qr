@@ -1,8 +1,8 @@
 'use client';
 import { CalendarDays, Clock, LayoutGrid, LogOut, MapPin, ScanQrCode, Users } from 'lucide-react';
-import { api } from '@/lib/client';
 import { ink, longDate, time } from '@/lib/dates';
 import type { MyParty } from '@/lib/mine';
+import { logout } from '@/lib/offline';
 import { can, type Me } from '@/lib/perms';
 
 export function MyCover({ p }: { p: MyParty }) {
@@ -36,7 +36,7 @@ export default function MyParties({ me, parties }: { me: Me; parties: MyParty[] 
         <nav>
           {can(me, 'view') && <a href="/panel"><LayoutGrid />Panel</a>}
           {can(me, 'scan') && <a href="/puerta"><ScanQrCode />Escáner</a>}
-          <button className="link" aria-label="Salir" title="Salir" onClick={() => api('/api/logout').finally(() => { location.href = '/login'; })}><LogOut /></button>
+          <button className="link" aria-label="Salir" title="Salir" onClick={() => void logout('/login')}><LogOut /></button>
         </nav>
       </header>
       <h1 className="display top">Tu gente</h1>

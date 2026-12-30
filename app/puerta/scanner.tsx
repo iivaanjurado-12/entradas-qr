@@ -1,27 +1,39 @@
 'use client';
-import { ArrowRight, Ban, Banknote, CalendarX, Camera, Check, CircleCheck, CupSoda, Gift, CircleX, Clock, History, LayoutGrid, LogOut, Megaphone, RefreshCw, UserCheck, UserX, WifiOff, type LucideIcon } from 'lucide-react';
+import { ArrowRight, Ban, Banknote, CalendarX, Camera, Check, CreditCard, HandCoins, HelpCircle, Smartphone, ListChecks, CircleCheck, CupSoda, Gift, CircleX, Clock, History, LayoutGrid, LogOut, Megaphone, RefreshCw, UserCheck, UserX, WifiOff, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
 import Cover from '@/components/cover';
-import { api, hour } from '@/lib/client';
+import { api, ApiError, hour } from '@/lib/client';
 import { ink, longDate, time } from '@/lib/dates';
+import * as offline from '@/lib/offline';
 import { can, type Me } from '@/lib/perms';
-import { drinksText, kindText, type TypeInfo } from '@/lib/types';
+import { drinksText, euros, kindText, METHODS, methodName, priceOf, type Method, type TypeInfo } from '@/lib/types';
 
 type Person = { id: number; name: string; dni: string; usedAt: string | null; usedDoor: string | null };
-type Result = 'valid' | 'used' | 'cancelled' | 'unknown' | 'other' | 'date' | 'pending';
+type Result = 'valid' | 'used' | 'cancelled' | 'unknown' | 'other' | 'date' | 'pending' | 'unpaid' | 'unlisted';
 type TicketParty = { name: string; starts: string | null; ends: string | null; color: string; past: boolean };
 type Key = { token: string } | { id: number };
+type Answer = { result: Result; person: Person | null; party?: TicketParty | null; type?: TypeInfo | null };
 type View =
   | { kind: 'scan' }
   | { kind: 'checking' }
-  | { kind: 'offline'; key: Key; scanId: string }
-  | { kind: 'result'; result: Result; person: Person | null; party?: TicketParty | null; type?: TypeInfo | null; scanId: string };
-type Found = { id: number; name: string; dni: string; usedAt: string | null; cancelled: boolean; party: string; open: boolean; starts: string | null; type: string | null; typeColor: string | null };
+  | { kind: 'offline'; key: Key; scanId: string; pay?: Method; why?: string }
+  /** saved: comprobado con la lista guardada, sin conexión. pay: cobrada en este escaneo. */
+  | (Answer & { kind: 'result'; key: Key; scanId: string; saved?: boolean; pay?: Method });
+type Found = offline.Found;
 
-const TITLE: Record<Result, string> = { valid: 'VÁLIDA', used: 'YA USADA', cancelled: 'ANULADA', unknown: 'NO EXISTE', other: 'OTRA FIESTA', date: 'NO ES HOY', pending: 'SIN APROBAR' };
+const TITLE: Record<Result, string> = { valid: 'VÁLIDA', used: 'YA USADA', cancelled: 'ANULADA', unknown: 'NO EXISTE', other: 'OTRA FIESTA', date: 'NO ES HOY', pending: 'SIN APROBAR', unpaid: 'SIN PAGAR', unlisted: 'NO ESTÁ EN LA LISTA' };
 
-const ICON: Record<Result, LucideIcon> = { valid: CircleCheck, used: History, cancelled: Ban, unknown: CircleX, other: CalendarX, date: CalendarX, pending: Clock };
+const ICON: Record<Result, LucideIcon> = { valid: CircleCheck, used: History, cancelled: Ban, unknown: CircleX, other: CalendarX, date: CalendarX, pending: Clock, unpaid: HandCoins, unlisted: HelpCircle };
+const PAY: Record<Method, LucideIcon> = { cash: Banknote, bizum: Smartphone, card: CreditCard };
+const clock = (ms: number) => new Date(ms).toLocaleTimeString('es-ES', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit' });
+const PROBLEM: Record<string, (p: offline.Problem) => string> = {
+  double: (p) => `${p.name} ya había entrado: ${p.door ?? 'otra puerta'}${p.at ? `, ${hour(p.at)}` : ''}.`,
+  paid: (p) => `${p.name} ya había pagado: se le ha cobrado dos veces.`,
+  cancelled: (p) => `${p.name} tenía la entrada anulada o sin aprobar.`,
+  old: (p) => `${p.name} entró con un QR antiguo: después se le envió otro.`,
+  gone: (p) => `${p.name} ya no estaba en la lista.`,
+};
 
 const Drink = ({ n }: { n: number }) => (n ? <CupSoda /> : <Ban />);
 
@@ -48,12 +60,56 @@ type Doors = { open: DoorParty[]; next: { name: string; starts: string } | null 
 export default function Scanner({ me }: { me: Me }) {
   const [doors, setDoors] = useState<Doors | null>(null);
   const [only, setOnly] = useState<number | null>(null);
-  const loadDoors = useCallback(() => api<Doors>('/api/door', {}, 'POST', 10_000).then(setDoors, () => {}), []);
+  // Lista guardada en este móvil para cuando falle la conexión.
+  const [store, setStore] = useState<{ ok: boolean; at: number | null; unsent: number }>({ ok: false, at: null, unsent: 0 });
+  const [down, setDown] = useState(false);
+  const failed = useRef(0);
+  const [notice, setNotice] = useState('');
+  const allowed = can(me, 'offline');
+  const look = useCallback(() => setStore({ ok: offline.ready(), at: offline.savedAt(), unsent: offline.unsent() }), []);
+  const online = useCallback((yes: boolean) => { failed.current = yes ? 0 : Date.now(); setDown(!yes); }, []);
+  const sync = useCallback(async () => {
+    const bad = await offline.sync();
+    if (bad.length) setNotice(`Revisa esto: ${bad.map((p) => PROBLEM[p.kind]?.(p) ?? p.name).join(' ')}`);
+    look();
+  }, [look]);
+  const loadDoors = useCallback(async () => {
+    try {
+      setDoors(await api<Doors>('/api/door', {}, 'POST', 10_000));
+      online(true);
+      if (offline.unsent()) await sync();
+    } catch (e) {
+      if (e instanceof ApiError) return;
+      online(false);
+      if (offline.ready()) setDoors(offline.doors(can(me, 'counts')));
+    }
+  }, [me, online, sync]);
   useEffect(() => {
-    void loadDoors();
-    const t = setInterval(() => { if (document.visibilityState === 'visible') void loadDoors(); }, 30_000);
-    return () => clearInterval(t);
-  }, [loadDoors]);
+    const seen = () => document.visibilityState === 'visible';
+    let live = true;
+    void (async () => {
+      // Lo guardado se carga siempre: puede haber entradas por enviar aunque ya no tenga el permiso.
+      const able = await offline.start(JSON.stringify(me), me.name);
+      if (!allowed) await offline.forget();
+      if (!live) return;
+      look();
+      void loadDoors();
+      if (allowed && able) {
+        offline.keepPage().catch(() => {});
+        await offline.refresh().catch(() => {});
+        if (live) look();
+      }
+    })();
+    const t = setInterval(() => { if (seen()) void loadDoors(); }, 30_000);
+    const u = setInterval(() => { if (allowed && seen() && !failed.current) offline.refresh().then(look, () => {}); }, 60_000);
+    // Con algo pendiente o sin conexión, se prueba más a menudo.
+    const s = setInterval(() => { if (offline.unsent() || failed.current) void loadDoors(); }, 10_000);
+    const back = () => { void loadDoors().then(() => { if (allowed) offline.refresh().then(look, () => {}); }); };
+    const gone = () => online(false);
+    window.addEventListener('online', back);
+    window.addEventListener('offline', gone);
+    return () => { live = false; clearInterval(t); clearInterval(u); clearInterval(s); window.removeEventListener('online', back); window.removeEventListener('offline', gone); };
+  }, [allowed, loadDoors, look, me, online]);
   const open = doors?.open ?? [];
   const locked = open.length > 1 ? open.find((p) => p.id === only) : undefined;
   const eventId = locked?.id ?? null;
@@ -63,12 +119,11 @@ export default function Scanner({ me }: { me: Me }) {
   const [cameraError, setCameraError] = useState('');
   const [text, setText] = useState('');
   const [found, setFound] = useState<Found[] | null>(null);
-  const [notice, setNotice] = useState('');
   const video = useRef<HTMLVideoElement>(null);
   const busy = useRef(false); // evita mandar dos veces el mismo QR
   const paused = useRef(false); // con un resultado en pantalla, la cámara no lee
 
-  const check = useCallback(async (key: Key, retryId?: string) => {
+  const check = useCallback(async (key: Key, retryId?: string, pay?: Method) => {
     if (busy.current) return;
     busy.current = true;
     paused.current = true;
@@ -77,24 +132,56 @@ export default function Scanner({ me }: { me: Me }) {
     // El mismo identificador en todos los reintentos: si la primera petición llegó
     // pero se perdió la respuesta, el servidor sabe que no es un segundo escaneo.
     const scanId = retryId ?? crypto.randomUUID();
-    for (let i = 0; ; i++) {
-      try {
-        const r = await api<{ result: Result; person: Person | null; party?: TicketParty | null; type?: TypeInfo | null }>('/api/scan', { ...key, eventId, scanId }, 'POST', 7000);
-        signal(r.result === 'valid');
-        void loadDoors();
-        setView({ kind: 'result', ...r, scanId });
-        break;
-      } catch {
-        if (i >= 2) {
-          signal(false);
-          setView({ kind: 'offline', key, scanId });
-          break;
+    const show = (r: Answer, saved: boolean) => {
+      signal(r.result === 'valid');
+      setView({ kind: 'result', ...r, key, scanId, saved, pay: r.result === 'valid' ? pay : undefined });
+    };
+    const local = async () => { show(await offline.check(key, scanId, eventId, pay), true); look(); };
+    try {
+      const known = await offline.find(key);
+      // Ya pasó por este móvil y el servidor aún no lo sabe: no hay que preguntarle.
+      if (known && offline.isQueued(known.i)) {
+        await local();
+      } else {
+        const ready = offline.ready();
+        for (let i = 0; ; i++) {
+          try {
+            if (ready && !navigator.onLine) throw new Error('sin conexión');
+            // Con lista guardada no se hace esperar a la cola: 3 segundos, o 1 si acaba de fallar.
+            const r = await api<Answer>('/api/scan', { ...key, eventId, scanId, pay }, 'POST', !ready ? 7000 : failed.current ? 1200 : 3000);
+            online(true);
+            if (r.person && (r.result === 'valid' || r.result === 'used')) await offline.learn(r.person.id, r.person.usedAt, r.person.usedDoor, pay && r.result === 'valid' ? true : undefined);
+            show(r, false);
+            void loadDoors();
+            break;
+          } catch (e) {
+            if (e instanceof ApiError && e.status < 500) {
+              signal(false);
+              setView({ kind: 'offline', key, scanId, pay, why: e.message });
+              break;
+            }
+            if (ready) {
+              online(false);
+              await local();
+              setDoors(offline.doors(can(me, 'counts')));
+              break;
+            }
+            if (i >= 2) {
+              signal(false);
+              setView({ kind: 'offline', key, scanId, pay });
+              break;
+            }
+            await new Promise((ok) => setTimeout(ok, 500));
+          }
         }
-        await new Promise((ok) => setTimeout(ok, 500));
       }
+    } catch {
+      // No se ha podido leer ni guardar en el móvil: sin apuntarlo no se da paso.
+      signal(false);
+      setView({ kind: 'offline', key, scanId, pay });
     }
     busy.current = false;
-  }, [eventId, loadDoors]);
+  }, [eventId, loadDoors, look, me, online]);
 
   const next = () => {
     setView({ kind: 'scan' });
@@ -104,11 +191,22 @@ export default function Scanner({ me }: { me: Me }) {
     setTimeout(() => { if (!busy.current) paused.current = false; }, 600);
   };
 
-  async function reject(person: Person, scanId: string) {
+  async function reject(v: Extract<View, { kind: 'result' }>) {
+    const person = v.person!;
+    const money = v.pay ? ` Devuélvele ${euros(priceOf(v.type))}.` : '';
     try {
-      await api('/api/scan', { id: person.id, scanId, reject: true }, 'POST', 8000);
+      const saved = offline.ready();
+      try {
+        if (v.saved || (saved && !navigator.onLine)) throw new Error('sin conexión');
+        await api('/api/scan', { id: person.id, scanId: v.scanId, reject: true }, 'POST', saved ? 4000 : 8000);
+        await offline.learn(person.id, null, null, v.pay ? false : undefined);
+      } catch (e) {
+        if (!saved || e instanceof ApiError) throw e;
+        await offline.giveBack(person.id, null, person.name, v.scanId, !!v.pay);
+      }
       void loadDoors();
-      setNotice(`Entrada de ${person.name} devuelta: sigue sin usar.`);
+      look();
+      setNotice(`Entrada de ${person.name} devuelta: sigue sin usar.${money}`);
       next();
     } catch {
       setNotice('No se ha podido devolver la entrada. Comprueba la conexión y vuelve a pulsar.');
@@ -207,14 +305,14 @@ export default function Scanner({ me }: { me: Me }) {
     if (text.trim().length < 3) return setFound(null);
     let live = true;
     const t = setTimeout(() => {
-      api<{ people: Found[] }>('/api/search', { text }, 'POST', 8000)
+      api<{ people: Found[] }>('/api/search', { text }, 'POST', offline.ready() ? 3000 : 8000)
         .then((r) => live && setFound(r.people))
-        .catch(() => live && setNotice('No se ha podido buscar. Comprueba la conexión.'));
+        .catch(() => live && (offline.ready() ? setFound(offline.search(text)) : setNotice('No se ha podido buscar. Comprueba la conexión.')));
     }, 300);
     return () => { live = false; clearTimeout(t); };
   }, [text]);
 
-  const color = view.kind === 'result' ? (view.result === 'valid' ? 'ok' : 'bad') : view.kind === 'offline' ? 'warn' : '';
+  const color = view.kind === 'result' ? (view.result === 'valid' ? 'ok' : view.result === 'unpaid' || view.result === 'unlisted' ? 'warn' : 'bad') : view.kind === 'offline' ? 'warn' : '';
 
   return (
     <main className="door" style={{ '--c': party?.color, '--ink': party && ink(party.color) } as React.CSSProperties}>
@@ -223,9 +321,19 @@ export default function Scanner({ me }: { me: Me }) {
         <nav>
           {!me.owner && can(me, 'promote') && <a href="/rrpp"><Megaphone />Mi gente</a>}
           {can(me, 'view') && <a href="/panel"><LayoutGrid />Panel</a>}
-          <button className="link" onClick={() => api('/api/logout').finally(() => { location.href = '/login'; })}><LogOut />Salir</button>
+          <button className="link" onClick={() => void offline.logout('/login')}><LogOut />Salir</button>
         </nav>
       </header>
+
+      {down && store.ok && store.at ? (
+        <p className="net off" role="status"><WifiOff /><span><b>SIN CONEXIÓN</b>Validando con la lista de las {clock(store.at)}{store.unsent > 0 && `. ${store.unsent} por enviar`}</span></p>
+      ) : down && doors === null ? (
+        <p className="net off" role="status"><WifiOff /><span><b>SIN CONEXIÓN</b>{allowed ? 'No hay ninguna lista guardada en este móvil.' : 'Sin internet no se puede validar.'}</span></p>
+      ) : store.unsent > 0 ? (
+        <p className="net" role="status"><RefreshCw />Enviando {store.unsent} {store.unsent === 1 ? 'entrada' : 'entradas'}…</p>
+      ) : store.ok && store.at && (
+        <p className="net"><ListChecks />Lista guardada a las {clock(store.at)}, por si se va internet</p>
+      )}
 
       {party ? (
         <div className={`now ${party.has_poster ? '' : 'bare'}`}>
@@ -261,7 +369,7 @@ export default function Scanner({ me }: { me: Me }) {
         )}
       </div>
 
-      {notice && <p className="notice" role="status">{notice}</p>}
+      {notice && <p className={`notice ${notice.startsWith('Revisa') ? 'look' : ''}`} role="status">{notice}</p>}
 
       {can(me, 'search') && <section className="manual">
         <label>
@@ -272,7 +380,7 @@ export default function Scanner({ me }: { me: Me }) {
           <ul>
             {found.map((p) => (
               <li key={p.id}>
-                <div><b>{p.name}</b><span>{p.dni}</span><span>{p.type && <><i className="dot" style={{ background: p.typeColor! }} />{p.type}, </>}{p.party}{!p.open && p.starts && `, ${longDate(p.starts).toLowerCase()}`}</span></div>
+                <div><b>{p.name}</b><span>{p.dni}</span><span>{p.type && <><i className="dot" style={{ background: p.typeColor! }} />{p.type}, </>}{p.party}{!p.open && p.starts && `, ${longDate(p.starts).toLowerCase()}`}</span>{p.due && !p.usedAt && !p.cancelled && <span className="due">Por cobrar {euros(p.due)}</span>}</div>
                 {p.cancelled ? <em>Anulada</em> : p.usedAt ? <em>Entró {hour(p.usedAt)}</em> : !p.open || (eventId && p.party !== party?.name) ? <em className="no">No es hoy aquí</em> : (
                   <button onClick={(e) => { e.currentTarget.blur(); void check({ id: p.id }); }}><UserCheck />Dar entrada</button>
                 )}
@@ -287,18 +395,18 @@ export default function Scanner({ me }: { me: Me }) {
           {view.kind === 'checking' && <h1>Comprobando…</h1>}
           {view.kind === 'offline' && (
             <>
-              <WifiOff className="big" /><h1>SIN CONEXIÓN</h1>
-              <p>No se ha podido comprobar. No dejes pasar todavía.</p>
+              {view.why ? <><Ban className="big" /><h1>NO SE PUEDE</h1><p>{view.why}. No dejes pasar todavía.</p></> : <><WifiOff className="big" /><h1>SIN CONEXIÓN</h1><p>No se ha podido comprobar. No dejes pasar todavía.</p></>}
               <div className="actions">
-                <button className="main" onClick={() => check(view.key, view.scanId)}><RefreshCw />Volver a comprobar</button>
+                <button className="main" onClick={() => check(view.key, view.scanId, view.pay)}><RefreshCw />Volver a comprobar</button>
                 <button onClick={next}>Cancelar</button>
               </div>
             </>
           )}
           {view.kind === 'result' && (
             <>
-              {(() => { const I = ICON[view.result]; return <I className="big" />; })()}
-              <h1>{TITLE[view.result]}</h1>
+              {view.saved && <div className="strip"><WifiOff />SIN CONEXIÓN{store.at && `, lista de las ${clock(store.at)}`}</div>}
+              {(() => { const I = view.result === 'unpaid' ? ICON.unpaid : ICON[view.result]; return <I className="big" />; })()}
+              <h1>{view.result === 'unpaid' && can(me, 'charge') ? `COBRAR ${euros(priceOf(view.type))}` : TITLE[view.result]}</h1>
               {view.person && (
                 <div className="id">
                   {view.type && view.result !== 'date' && (
@@ -319,6 +427,9 @@ export default function Scanner({ me }: { me: Me }) {
                 </div>
               )}
               {view.result === 'valid' && <p>Compara el nombre y el número con el DNI físico.</p>}
+              {view.result === 'valid' && view.pay && <p><b>Cobrado: {euros(priceOf(view.type))}, {methodName(view.pay).toLowerCase()}.</b></p>}
+              {view.result === 'unpaid' && (can(me, 'charge') ? <p>Comprueba el DNI antes de cobrar. Entra al elegir cómo paga.</p> : <p>Le falta pagar {euros(priceOf(view.type))}. Mándala a quien cobra. No se ha gastado.</p>)}
+              {view.result === 'unlisted' && <p>No dejes pasar todavía. Puede ser de otra fecha, o de alguien aprobado después de guardar la lista. Vuelve a comprobarlo con conexión.</p>}
               {view.result === 'used' && view.person?.usedAt && <p>Ya entró: {hour(view.person.usedAt)}, {view.person.usedDoor}.</p>}
               {view.result === 'cancelled' && <p>La organización ha anulado esta entrada.</p>}
               {view.result === 'other' && <p>No dejes pasar. {view.person ? 'Su entrada es para la otra fiesta de hoy.' : 'Su entrada es de una fiesta que no controlas.'} No se ha gastado.</p>}
@@ -326,12 +437,18 @@ export default function Scanner({ me }: { me: Me }) {
               {view.result === 'pending' && <p>No dejes pasar. La organización no ha aprobado a esta persona.</p>}
               {view.result === 'unknown' && <p>Este QR es falso o ya no vale.</p>}
               {notice && <p><b>{notice}</b></p>}
-              <div className="actions">
+              {view.result === 'unpaid' && can(me, 'charge') ? (
+                <div className="actions">
+                  <div className="ways">{METHODS.map(([m, label]) => { const I = PAY[m]; return <button key={m} className="main" onClick={() => check(view.key, view.scanId, m)}><I />{label}</button>; })}</div>
+                  <button onClick={next}>No paga, cancelar</button>
+                </div>
+              ) : <div className="actions">
+                {view.result === 'unlisted' && <button onClick={() => check(view.key, view.scanId)}><RefreshCw />Volver a comprobar</button>}
                 <button className="main" onClick={next}>{view.result === 'valid' ? <Check /> : <ArrowRight />}{view.result === 'valid' ? 'Coincide, siguiente' : 'Siguiente'}</button>
                 {view.result === 'valid' && view.person && (
-                  <button onClick={() => reject(view.person!, view.scanId)}><UserX />El DNI no coincide</button>
+                  <button onClick={() => reject(view)}><UserX />El DNI no coincide</button>
                 )}
-              </div>
+              </div>}
             </>
           )}
         </div>

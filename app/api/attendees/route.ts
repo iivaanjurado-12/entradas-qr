@@ -3,16 +3,20 @@ import { sees } from '@/lib/auth';
 import { cleanDni, dniOk, isEmail, newToken, parsePeople } from '@/lib/people';
 import { getParty } from '@/lib/events';
 import { can, maskDni } from '@/lib/perms';
-import { q, type Attendee } from '@/lib/db';
-import { plain } from '@/lib/types';
+import { q, tx, type Attendee } from '@/lib/db';
+import { charge, unpay } from '@/lib/pay';
+import { isMethod, plain } from '@/lib/types';
 import { movePerson, syncPeople } from '@/lib/registry';
+
+type Payment = { cents: number; method: string; by: string; at: string };
 
 export const GET = route('view', async (_b, who, req) => {
   const party = await getParty(Number(new URL(req.url).searchParams.get('event')));
   if (!party || !sees(who, party.id)) throw new UserError('Esa fiesta ya no existe', 404);
   // El código del QR no sale nunca al navegador.
-  const { rows } = await q<Attendee & { known: { name: string; email: string } | null }>(
-    `SELECT a.id, a.name, a.dni, a.email, a.cancelled, a.sent_at, a.send_error, a.used_at, a.used_door, a.type_id, a.status, a.promoter_id, a.reviewed_by, a.reviewed_at,
+  const { rows } = await q<Attendee & { known: { name: string; email: string } | null; payment: Payment | null }>(
+    `SELECT a.id, a.name, a.dni, a.email, a.cancelled, a.sent_at, a.send_error, a.used_at, a.used_door, a.type_id, a.status, a.promoter_id, a.reviewed_by, a.reviewed_at, a.paid_at,
+       (SELECT json_build_object('cents', y.cents, 'method', y.method, 'by', y.by_name, 'at', y.at) FROM payments y WHERE y.attendee_id = a.id AND y.voided_at IS NULL ORDER BY y.at LIMIT 1) AS payment,
        CASE WHEN a.status = 'pending' AND p.id IS NOT NULL THEN json_build_object('name', p.name, 'email', p.email) END AS known
      FROM attendees a LEFT JOIN people p ON p.dni = a.dni WHERE a.event_id = $1 ORDER BY a.name, a.id`,
     [party.id],
@@ -25,8 +29,11 @@ export const GET = route('view', async (_b, who, req) => {
     // Quién decidió solo lo ven quienes pueden decidir.
     reviewed_by: can(who, 'approve') ? a.reviewed_by : null,
     reviewed_at: can(who, 'approve') ? a.reviewed_at : null,
+    payment: can(who, 'charge') ? a.payment : null,
     known: who.owner ? a.known : null,
-  })), party, promoters: (await q('SELECT id, name FROM promoters WHERE event_id = $1 ORDER BY name', [party.id])).rows };
+  })), party, promoters: (await q('SELECT id, name FROM promoters WHERE event_id = $1 ORDER BY name', [party.id])).rows,
+  // Lo que no cuadró al volver la conexión de la puerta.
+  alerts: who.owner ? (await q('SELECT id, kind, name, door, at, other_door, other_at FROM alerts WHERE event_id = $1 ORDER BY at DESC', [party.id])).rows : [] };
 });
 
 export const POST = route<{ eventId: number; text?: string; personIds?: number[]; typeId?: number }>('edit', async (b, who) => {
@@ -122,12 +129,12 @@ export const DELETE = route<{ ids: number[] }>('owner', async (b) => {
   return { done: rowCount ?? 0 };
 });
 
-/** La misma operación sobre varias personas de una fiesta: aprobar, rechazar, anular, reactivar o cambiar de tipo. */
-export const PUT = route<{ eventId: number; ids: number[]; action: string; typeId?: number }>('view', async (b, who) => {
+/** La misma operación sobre varias personas de una fiesta: aprobar, rechazar, anular, reactivar, cambiar de tipo o cobrar. */
+export const PUT = route<{ eventId: number; ids: number[]; action: string; typeId?: number; method?: string }>('view', async (b, who) => {
   const party = await getParty(Number(b.eventId));
   if (!party || !sees(who, party.id)) throw new UserError('Esa fiesta ya no existe', 404);
   const review = b.action === 'approve' || b.action === 'reject';
-  if (!can(who, review ? 'approve' : 'edit')) throw new UserError('No tienes permiso para esto', 403);
+  if (b.action === 'unpay' ? !who.owner : !can(who, review ? 'approve' : b.action === 'pay' ? 'charge' : 'edit')) throw new UserError('No tienes permiso para esto', 403);
   const where = 'WHERE event_id = $1 AND id = ANY ($2::int[])';
   const args = [party.id, toIds(b.ids)];
   // Queda apuntado quién decide. Si dos lo hacen a la vez, cuenta el primero.
@@ -142,6 +149,11 @@ export const PUT = route<{ eventId: number; ids: number[]; action: string; typeI
     n = (await q(`UPDATE attendees SET status = 'approved', ${signed} ${where} AND status <> 'approved'`, [...args, who.name, who.id])).rowCount;
     await syncPeople(party.id);
   } else if (b.action === 'reject') n = (await q(`UPDATE attendees SET status = 'rejected', ${signed} ${where} AND status = 'pending'`, [...args, who.name, who.id])).rowCount;
+  else if (b.action === 'pay') {
+    const method = b.method;
+    if (!isMethod(method)) throw new UserError('Elige cómo ha pagado');
+    n = await tx((c) => charge(c, party.id, toIds(b.ids), method, who));
+  } else if (b.action === 'unpay') n = await tx((c) => unpay(c, party.id, toIds(b.ids), who));
   else throw new UserError('Acción desconocida');
   return { done: n ?? 0 };
 });

@@ -48,7 +48,7 @@ export type Known = { id: number; name: string; dni: string; email: string; crea
 export type Ticket = { id: number; event: number; sent: boolean; error: string | null; used: string | null; cancelled: boolean; type: string | null; reviewed_by: string | null };
 export type Visit = { party: string; starts: string | null; entered_at: string | null; deleted: boolean; type: string | null; reviewed_by: string | null };
 
-const VISITS = `
+export const VISITS = `
   SELECT a.person_id, e.name AS party, e.starts_at, a.used_at AS entered_at, FALSE AS deleted, t.name AS type, a.reviewed_by
     FROM attendees a JOIN events e ON e.id = a.event_id LEFT JOIN ticket_types t ON t.id = a.type_id WHERE NOT a.cancelled OR a.used_at IS NOT NULL
   UNION ALL

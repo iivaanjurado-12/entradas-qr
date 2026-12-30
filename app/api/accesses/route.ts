@@ -11,7 +11,7 @@ type Body = { id?: number; name?: string; perms?: string[]; events?: number[] | 
 export const GET = route('owner', async () => ({
   accesses: (await q<AccessRow>(
     `SELECT a.id, a.name, a.perms, a.events, a.active, a.last_seen,
-       count(s.id) FILTER (WHERE s.result = 'valid')::int AS valid, count(s.id) FILTER (WHERE s.result NOT IN ('valid', 'rejected'))::int AS denied,
+       count(s.id) FILTER (WHERE s.result = 'valid')::int AS valid, count(s.id) FILTER (WHERE s.result NOT IN ('valid', 'rejected', 'double'))::int AS denied,
        (SELECT count(*) FROM attendees x WHERE x.reviewed_access = a.id AND x.status = 'approved')::int AS approved,
        (SELECT count(*) FROM attendees x WHERE x.reviewed_access = a.id AND x.status = 'rejected')::int AS rejected
      FROM accesses a LEFT JOIN scans s ON s.access_id = a.id GROUP BY a.id ORDER BY a.active DESC, a.name, a.id`,

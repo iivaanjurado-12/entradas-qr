@@ -1,14 +1,14 @@
 'use client';
-import { CalendarDays, Clock, KeyRound, LogOut, MapPin, Megaphone, Plus, ScanQrCode, Settings, Trash2, Users } from 'lucide-react';
+import { ChartColumn, TriangleAlert, CalendarDays, Clock, KeyRound, LogOut, MapPin, Megaphone, Plus, ScanQrCode, Settings, Trash2, Users } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import Cover from '@/components/cover';
 import PartyForm from '@/components/party-form';
 import PartySettings, { deleteParty } from '@/components/party-settings';
 import Sheet from '@/components/sheet';
-import { api } from '@/lib/client';
 import { ink, longDate, time } from '@/lib/dates';
 import type { Party } from '@/lib/events';
+import { logout } from '@/lib/offline';
 import { can, type Me } from '@/lib/perms';
 
 function Card({ p, owner, onOptions, onDelete }: { p: Party; owner: boolean; onOptions: () => void; onDelete: () => void }) {
@@ -17,6 +17,7 @@ function Card({ p, owner, onOptions, onDelete }: { p: Party; owner: boolean; onO
       <Cover party={p} />
       <div className="card-in">
         {p.open && <span className="tag">Puerta abierta</span>}
+        {owner && p.alerts > 0 && <span className="tag alert"><TriangleAlert />{p.alerts} {p.alerts === 1 ? 'aviso' : 'avisos'} de la puerta</span>}
         {p.review > 0 && <span className="tag review"><Clock />{p.review} por aprobar</span>}
         <h3><a href={`/panel/${p.id}`}>{p.name}</a></h3>
         <p className="ico"><CalendarDays />{p.starts ? `${longDate(p.starts)}, ${time(p.starts)}` : 'Falta poner la fecha'}</p>
@@ -34,7 +35,7 @@ export default function Parties({ me, parties }: { me: Me; parties: Party[] }) {
   const [creating, setCreating] = useState(false);
   const [options, setOptions] = useState<Party | null>(null);
   const [msg, setMsg] = useState('');
-  const gone = (p: Party) => { setMsg(`${p.name} borrada. Su gente sigue en Personas.`); setOptions(null); router.refresh(); };
+  const gone = (p: Party) => { setMsg(`${p.name} borrada. Su gente sigue en Personas y su resumen, en Estadísticas.`); setOptions(null); router.refresh(); };
   const card = (p: Party) => (
     <Card key={p.id} p={p} owner={me.owner} onOptions={() => { setMsg(''); setOptions(p); }} onDelete={() => deleteParty(p).then((ok) => ok && gone(p), (e) => setMsg(e.message))} />
   );
@@ -47,11 +48,12 @@ export default function Parties({ me, parties }: { me: Me; parties: Party[] }) {
         <nav>
           {!me.owner && can(me, 'promote') && <a href="/rrpp"><Megaphone />Mi gente</a>}
           {can(me, 'scan') && <a href="/puerta"><ScanQrCode />Escáner</a>}
-          <button className="link" aria-label="Salir" title="Salir" onClick={() => api('/api/logout').finally(() => { location.href = me.owner ? '/login?a=panel' : '/login'; })}><LogOut /></button>
+          <button className="link" aria-label="Salir" title="Salir" onClick={() => void logout(me.owner ? '/login?a=panel' : '/login')}><LogOut /></button>
         </nav>
       </header>
       {me.owner && <div className="new">
         <button className="main" onClick={() => setCreating(true)}><Plus />Crear fiesta</button>
+        <a className="btn" href="/panel/estadisticas"><ChartColumn />Estadísticas</a>
         <a className="btn" href="/panel/personas"><Users />Personas</a>
         <a className="btn" href="/panel/accesos"><KeyRound />Accesos</a>
       </div>}

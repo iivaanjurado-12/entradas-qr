@@ -46,11 +46,23 @@ El escáner está siempre abierto y cada QR dice de qué fiesta es. Solo da paso
 2. Importa la lista y revisa los avisos.
 3. Para ensayar el escaneo, crea una fiesta de prueba con fecha de hoy y bórrala al acabar.
 4. No cambies la fecha de la fiesta real para probar.
-5. Comprueba la cobertura de datos en la puerta. Sin internet no se puede validar.
+5. Comprueba la cobertura de datos en la puerta. Si puede fallar, da el permiso **Validar sin conexión** a quien vaya a escanear y que abra el escáner con internet antes de empezar.
 
 ## Tipos de entrada
 
-Al crear una fiesta, o después en **Ajustes**, defines sus tipos: nombre, color, si es invitación o de pago, precio y consumiciones. Al escanear salen en grande, y también en el correo y en el CSV. Al importar puedes elegir un tipo para toda la lista o poner una cuarta columna con el nombre del tipo. La app no cobra ni apunta quién ha pagado.
+Al crear una fiesta, o después en **Ajustes**, defines sus tipos: nombre, color, si es invitación o de pago, precio y consumiciones. Al escanear salen en grande, y también en el correo y en el CSV. Al importar puedes elegir un tipo para toda la lista o poner una cuarta columna con el nombre del tipo.
+
+## Pagos
+
+Las entradas de pago **con precio** están pagadas o pendientes. Se marcan en la lista, de una en una o en grupo, o se cobran en la puerta: al escanear sale **COBRAR** con la cantidad, y al elegir efectivo, Bizum o tarjeta queda apuntado el cobro y la persona entra. Mientras esté pendiente no pasa ni se gasta su QR. Hace falta el permiso **Cobrar entradas**; quitar un pago es solo tuyo. La app apunta los cobros, no mueve el dinero.
+
+## Sin conexión
+
+Quien tiene el permiso **Validar sin conexión** guarda en su móvil la lista del día al abrir el escáner con internet, y se actualiza cada minuto. Si el servidor no responde en 3 segundos, valida con esa lista y envía las entradas cuando vuelve la conexión, con su hora real. Sin conexión un móvil no sabe lo que pasa en otro: el mismo QR podría pasar por dos puertas. Si ocurre, al sincronizar sale un aviso en la fiesta. La lista guardada lleva nombres y DNI (tapado, sin el permiso de verlo) y una huella de cada QR, nunca el QR. Se borra al salir, o al abrir el escáner cuando la fiesta ha terminado.
+
+## Estadísticas
+
+Cada fiesta tiene las suyas, en directo: asistencia, llegadas cada 15 minutos, tipos, RRPP, puerta y dinero. En **Estadísticas** se comparan todas. Al borrar una fiesta se guarda su resumen. Solo las ves tú.
 
 ## RRPP y apuntarse con un enlace
 

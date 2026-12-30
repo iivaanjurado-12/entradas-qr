@@ -3,6 +3,8 @@ export const PERMS = [
   ['scan', 'Validar entradas', 'Escáner de la puerta'],
   ['search', 'Dar paso sin QR', 'Buscar por nombre o DNI'],
   ['dni', 'Ver el DNI completo', 'Si no, solo los 4 últimos caracteres'],
+  ['charge', 'Cobrar entradas', 'En la puerta y marcando pagos en la lista'],
+  ['offline', 'Validar sin conexión', 'Guarda en su móvil la lista del día'],
   ['counts', 'Ver el aforo', 'Cuánta gente hay dentro'],
   ['view', 'Ver las listas', 'Asistentes de sus fiestas, sin tocar nada'],
   ['edit', 'Añadir y corregir personas', 'Incluye ver listas y DNI'],
@@ -19,6 +21,8 @@ export function complete(perms: string[]): Perm[] {
   if (s.has('send')) s.add('view');
   if (s.has('approve')) { s.add('view'); s.add('dni'); }
   if (s.has('search')) s.add('scan');
+  if (s.has('offline')) s.add('scan');
+  if (s.has('charge') && !s.has('view')) s.add('scan');
   return PERMS.map((p) => p[0]).filter((p) => s.has(p));
 }
 export const maskDni = (dni: string) => `••••${dni.slice(-4)}`;

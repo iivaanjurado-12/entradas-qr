@@ -8,7 +8,7 @@ import type { Party } from '@/lib/events';
 
 /** Pide confirmación y borra la fiesta. Devuelve false si se cancela. */
 export async function deleteParty(party: Party) {
-  const c = prompt(`Se borrará "${party.name}" y sus QR dejarán de valer. No se puede deshacer. Las personas y su asistencia seguirán en tu registro.\nEscribe BORRAR para confirmar.`);
+  const c = prompt(`Se borrará "${party.name}" y sus QR dejarán de valer. No se puede deshacer. Las personas y su asistencia seguirán en tu registro, y el resumen de la fiesta en Estadísticas.\nEscribe BORRAR para confirmar.`);
   if (c === null) return false;
   await api('/api/events', { id: party.id, mode: 'delete', confirm: c.trim().toUpperCase() }, 'DELETE');
   return true;

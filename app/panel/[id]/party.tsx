@@ -1,5 +1,5 @@
 'use client';
-import { ArrowLeft, Ban, CalendarDays, Check, ClipboardList, Clock, MapPin, Megaphone, RotateCcw, ScanQrCode, Send, Settings, Tag, Undo2, Upload, UserCheck, UserMinus, UserPlus, UserX, Users, X } from 'lucide-react';
+import { ArrowLeft, Ban, CalendarDays, ChartColumn, Check, HandCoins, TriangleAlert, ClipboardList, Clock, MapPin, Megaphone, RotateCcw, ScanQrCode, Send, Settings, Tag, Undo2, Upload, UserCheck, UserMinus, UserPlus, UserX, Users, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import Cover from '@/components/cover';
 import Promoters from '@/components/promoters';
@@ -13,15 +13,24 @@ import { api, hour, nameList } from '@/lib/client';
 import { ink, when } from '@/lib/dates';
 import type { Party } from '@/lib/events';
 import { can, type Me } from '@/lib/perms';
-import { drinksText, kindText, type TicketType } from '@/lib/types';
+import { drinksText, euros, kindText, METHODS, methodName, priceOf, type Method, type TicketType } from '@/lib/types';
 
 type Person = {
   id: number; name: string; dni: string; email: string; cancelled: boolean; dniOk: boolean;
   sent_at: string | null; send_error: string | null; used_at: string | null; used_door: string | null; type_id: number | null;
   status: 'pending' | 'approved' | 'rejected'; promoter_id: number | null; known: { name: string; email: string } | null;
   reviewed_by: string | null; reviewed_at: string | null;
+  paid_at: string | null; payment: { cents: number; method: string; by: string; at: string } | null;
 };
-type Filter = 'all' | 'pending' | 'error' | 'in' | 'out' | 'review' | 'rejected';
+type Alert = { id: number; kind: string; name: string; door: string; at: string; other_door: string | null; other_at: string | null };
+const ALERT: Record<string, (a: Alert) => string> = {
+  double: (a) => `Pasó dos veces con el mismo QR: por ${a.other_door ?? 'otra puerta'}, ${a.other_at ? hour(a.other_at) : ''}, y por ${a.door}, ${hour(a.at)}. Una de las dos puede ser otra persona.`,
+  paid: (a) => `Ya había pagado y se le volvió a cobrar por ${a.door}, ${hour(a.at)}. Devuélvele uno de los dos pagos.`,
+  cancelled: (a) => `Entró por ${a.door}, ${hour(a.at)}, con la entrada anulada o sin aprobar.`,
+  old: (a) => `Entró por ${a.door}, ${hour(a.at)}, con un QR antiguo: después se le había enviado otro.`,
+  gone: (a) => `Entró por ${a.door}, ${hour(a.at)}, pero ya la habías quitado de la fiesta.`,
+};
+type Filter = 'due' | 'all' | 'pending' | 'error' | 'in' | 'out' | 'review' | 'rejected';
 type Msg = { text: string; bad?: boolean } | null;
 
 const ok = (p: Person) => p.status === 'approved';
@@ -49,13 +58,14 @@ const status = (p: Person): [string, string] =>
 export default function PartyPanel({ id, me }: { id: number; me: Me }) {
   const [party, setParty] = useState<Party | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
+  const [alerts, setAlerts] = useState<Alert[]>([]);
   const [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState('');
   const [type, setType] = useState(0);
   const [promoters, setPromoters] = useState<{ id: number; name: string }[]>([]);
   const [promoter, setPromoter] = useState(0);
   const [newType, setNewType] = useState(0);
-  const [sheet, setSheet] = useState<'add' | 'settings' | 'send' | 'type' | 'review' | 'promoters' | null>(null);
+  const [sheet, setSheet] = useState<'add' | 'settings' | 'send' | 'type' | 'review' | 'promoters' | 'pay' | null>(null);
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [openId, setOpenId] = useState<number | null>(null);
   const [list, setList] = useState('');
@@ -67,10 +77,11 @@ export default function PartyPanel({ id, me }: { id: number; me: Me }) {
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    const r = await api<{ people: Person[]; party: Party; promoters: { id: number; name: string }[] }>(`/api/attendees?event=${id}`, undefined, 'GET');
+    const r = await api<{ people: Person[]; party: Party; promoters: { id: number; name: string }[]; alerts: Alert[] }>(`/api/attendees?event=${id}`, undefined, 'GET');
     setPeople(r.people);
     setParty(r.party);
     setPromoters(r.promoters);
+    setAlerts(r.alerts);
   }, [id]);
 
   useEffect(() => {
@@ -125,11 +136,13 @@ export default function PartyPanel({ id, me }: { id: number; me: Me }) {
   const inside = people.filter((p) => p.used_at);
   const s = search.trim().toLowerCase();
   const typeOf = (p: Person) => party.types.find((x) => x.id === p.type_id);
+  /** Lo que le falta por pagar, en céntimos. */
+  const due = (p: Person) => (ok(p) && !p.cancelled && !p.paid_at ? priceOf(typeOf(p)) : 0);
   const ofType = people.filter((p) => (!type || p.type_id === type) && (!promoter || p.promoter_id === promoter));
   const waiting = people.filter((p) => p.status === 'pending').length;
   const from_ = (p: Person) => promoters.find((x) => x.id === p.promoter_id)?.name;
   const shown = ofType
-    .filter(FILTERS.find((f) => f[0] === filter)![2])
+    .filter(filter === 'due' ? due : FILTERS.find((f) => f[0] === filter)![2])
     .filter((p) => !s || `${p.name} ${p.dni} ${p.email}`.toLowerCase().includes(s));
   const chosen = people.filter((p) => picked.has(p.id));
   const selectable = can(me, 'edit') || can(me, 'send') || can(me, 'approve');
@@ -175,6 +188,7 @@ export default function PartyPanel({ id, me }: { id: number; me: Me }) {
       <header className="bar">
         <a href="/panel"><ArrowLeft />Tus fiestas</a>
         <nav>
+          {me.owner && <a href={`/panel/${id}/estadisticas`} aria-label="Estadísticas" title="Estadísticas"><ChartColumn /></a>}
           {me.owner && <button className="link" onClick={() => { setMsg(null); setSheet('settings'); }}><Settings />Ajustes</button>}
           {can(me, 'scan') && <a href="/puerta"><ScanQrCode />Escáner</a>}
         </nav>
@@ -194,6 +208,15 @@ export default function PartyPanel({ id, me }: { id: number; me: Me }) {
       {!sheet && !current && note}
       {!party.starts && <p className="error">Falta la fecha. Ponla en Ajustes: sin ella no se pueden enviar ni validar entradas.</p>}
 
+      {alerts.length > 0 && (
+        <section className="alerts" aria-label="Avisos de la puerta">
+          <h2><TriangleAlert />{alerts.length === 1 ? 'Un aviso de la puerta' : `${alerts.length} avisos de la puerta`}</h2>
+          <p>Pasó mientras un móvil validaba sin conexión.</p>
+          <ul>{alerts.map((a) => (
+            <li key={a.id}><span><b>{a.name}</b>{(ALERT[a.kind] ?? (() => ''))(a)}</span><button disabled={busy} onClick={() => void run(() => api('/api/alerts', { id: a.id }, 'DELETE'))}><Check />Visto</button></li>
+          ))}</ul>
+        </section>
+      )}
       {waiting > 0 && filter !== 'review' && (
         <button className="waiting" onClick={() => { setFilter('review'); setType(0); setPromoter(0); setSearch(''); }}><Clock /><span><b>{howMany(waiting)} por aprobar</b>Míralas y decide quién entra.</span></button>
       )}
@@ -237,6 +260,7 @@ export default function PartyPanel({ id, me }: { id: number; me: Me }) {
               const n = ofType.filter(fn).length;
               return (!['error', 'review', 'rejected'].includes(k) || n > 0 || filter === k) && <button key={k} aria-pressed={filter === k} onClick={() => setFilter(k)}>{label} {n}</button>;
             })}
+            {(ofType.some(due) || filter === 'due') && <button aria-pressed={filter === 'due'} onClick={() => setFilter('due')}>Por cobrar {ofType.filter(due).length}</button>}
           </div>
         </div>
       )}
@@ -251,7 +275,7 @@ export default function PartyPanel({ id, me }: { id: number; me: Me }) {
             <li key={p.id}>
               {selectable && <input type="checkbox" aria-label={`Elegir a ${p.name}`} checked={picked.has(p.id)} onChange={(e) => toggle([p.id], e.target.checked)} />}
               <button onClick={() => { setMsg(null); setOpenId(p.id); }}>
-                <span className="data"><b>{p.name}</b><span>{p.dni}{!p.dniOk && <em> revisar</em>}</span>{party.types.length > 1 && typeOf(p) && <span><i className="dot" style={{ background: typeOf(p)!.color }} />{typeOf(p)!.name}</span>}{from_(p) && <span>De {from_(p)}</span>}{p.reviewed_by && <span>{p.status === 'rejected' ? 'Rechazada' : 'Aprobada'} por {p.reviewed_by}</span>}{p.known && (p.known.name.toLowerCase() !== p.name.toLowerCase() || p.known.email !== p.email) && <em>En tu registro ese DNI es de {p.known.name}, {p.known.email}</em>}</span>
+                <span className="data"><b>{p.name}</b><span>{p.dni}{!p.dniOk && <em> revisar</em>}</span>{party.types.length > 1 && typeOf(p) && <span><i className="dot" style={{ background: typeOf(p)!.color }} />{typeOf(p)!.name}</span>}{due(p) > 0 ? <span className="due">Por cobrar {euros(due(p))}</span> : p.paid_at && <span>Pagada</span>}{from_(p) && <span>De {from_(p)}</span>}{p.reviewed_by && <span>{p.status === 'rejected' ? 'Rechazada' : 'Aprobada'} por {p.reviewed_by}</span>}{p.known && (p.known.name.toLowerCase() !== p.name.toLowerCase() || p.known.email !== p.email) && <em>En tu registro ese DNI es de {p.known.name}, {p.known.email}</em>}</span>
                 <Status cls={cls} label={label} />
               </button>
             </li>
@@ -267,6 +291,8 @@ export default function PartyPanel({ id, me }: { id: number; me: Me }) {
           {unapproved.length > 0 && can(me, 'approve') && <button disabled={busy} onClick={() => setSheet('review')}><UserCheck />Aprobar</button>}
           {unapproved.length > 0 && can(me, 'approve') && chosen.some((p) => p.status === 'pending') && <button disabled={busy} onClick={() => confirm(`¿Rechazar a ${nameList(chosen.filter((p) => p.status === 'pending').map((p) => p.name))}? No recibirán el QR. Podrás aprobarlas más tarde.`) && void bulk('PUT', { action: 'reject' }, (n) => `${howMany(n)} con la entrada rechazada.`)}><UserX />Rechazar</button>}
           {unapproved.length < chosen.length && can(me, 'send') && party.starts && !party.past && <button disabled={busy} onClick={() => setSheet('send')}><Send />Enviar QR</button>}
+          {can(me, 'charge') && chosen.some(due) && <button disabled={busy} onClick={() => setSheet('pay')}><HandCoins />Cobrar</button>}
+          {me.owner && chosen.every((p) => p.paid_at) && <button disabled={busy} onClick={() => confirm(`¿Quitar el pago de ${nameList(chosen.map((p) => p.name))}? Volverán a estar pendientes de pago.`) && void bulk('PUT', { action: 'unpay' }, (n) => `${howMany(n)} con el pago pendiente otra vez.`)}><Undo2 />Quitar pago</button>}
           {can(me, 'edit') && party.types.length > 1 && <button disabled={busy} onClick={() => setSheet('type')}><Tag />Tipo</button>}
           {can(me, 'edit') && !unapproved.length && (allOff
             ? <button disabled={busy} onClick={() => void bulk('PUT', { action: 'restore' }, (n) => `${howMany(n)} con la entrada activa otra vez.`)}><RotateCcw />Reactivar</button>
@@ -284,6 +310,12 @@ export default function PartyPanel({ id, me }: { id: number; me: Me }) {
           <p>{nameList(unapproved.map((p) => p.name))}.</p>
           {can(me, 'send') && party.starts && !party.past && <button className="main" onClick={() => void approve(true)}><Send />Aprobar y enviar el QR</button>}
           <button onClick={() => void approve(false)}><UserCheck />Solo aprobar</button>
+        </Sheet>
+      )}
+      {sheet === 'pay' && (
+        <Sheet title={`Cobrar a ${howMany(chosen.filter(due).length)}`} onClose={() => setSheet(null)}>
+          <p>{nameList(chosen.filter(due).map((p) => p.name))}. En total, <b>{euros(chosen.reduce((n, p) => n + due(p), 0))}</b>.</p>
+          <PayButtons busy={busy} onPay={(method) => void bulk('PUT', { action: 'pay', method }, (n) => `${howMany(n)} con la entrada pagada.`)} />
         </Sheet>
       )}
       {sheet === 'promoters' && <Promoters party={party} onClose={() => { setSheet(null); void load(); }} />}
@@ -333,6 +365,11 @@ export default function PartyPanel({ id, me }: { id: number; me: Me }) {
   );
 }
 
+/** Cómo ha pagado. Al elegirlo queda apuntado. */
+function PayButtons({ busy, onPay }: { busy: boolean; onPay: (m: Method) => void }) {
+  return <div className="pay" role="group" aria-label="Forma de pago">{METHODS.map(([m, label]) => <button key={m} disabled={busy} onClick={() => onPay(m)}>{label}</button>)}</div>;
+}
+
 /** Solo aparece si hay más de un tipo entre los que elegir. */
 function TypeSelect({ types, value, onChange, label }: { types: TicketType[]; value?: number; onChange: (id: number) => void; label: string }) {
   if (types.length < 2) return null;
@@ -360,6 +397,12 @@ function PersonSheet({ p, me, types, eventId, dated, busy, run, note, onClose }:
       </p>
       {p.reviewed_by && p.reviewed_at && <p>{p.status === 'rejected' ? 'Rechazada' : 'Aprobada'} por <b>{p.reviewed_by}</b> el {hour(p.reviewed_at)}.</p>}
       {mine && <p><i className="dot" style={{ background: mine.color }} /><b>{mine.name}</b>: {kindText(mine).toLowerCase()}, {drinksText(mine.drinks).toLowerCase()}.</p>}
+      {p.payment ? (
+        <p>Pagada: {euros(p.payment.cents)}, {methodName(p.payment.method).toLowerCase()}. Cobró {p.payment.by} el {hour(p.payment.at)}.{me.owner && <> <button className="link" disabled={busy} onClick={() => confirm(`¿Quitar el pago de ${p.name}? Volverá a estar pendiente.`) && run(() => api('/api/attendees', { eventId, ids: [p.id], action: 'unpay' }, 'PUT'), 'Pago quitado.')}>Quitar pago</button></>}</p>
+      ) : p.status === 'approved' && !p.cancelled && !p.paid_at && priceOf(mine) > 0 && (
+        <div className="owes"><p><b>Por cobrar {euros(priceOf(mine))}</b></p>
+          {can(me, 'charge') && <PayButtons busy={busy} onPay={(method) => void run(() => api('/api/attendees', { eventId, ids: [p.id], action: 'pay', method }, 'PUT'), 'Pago apuntado.')} />}</div>
+      )}
       {note}
       <div className="row">
         {p.status !== 'approved' && can(me, 'approve') && <button className="main" disabled={busy} onClick={() => run(() => api('/api/attendees', { eventId, ids: [p.id], action: 'approve' }, 'PUT'), 'Aprobada. Falta enviarle el QR.')}><UserCheck />Aprobar</button>}

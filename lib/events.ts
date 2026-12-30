@@ -7,6 +7,8 @@ export type Party = {
   types: TicketType[];
   /** Si se puede apuntar gente con los enlaces de RRPP, y cuántas personas esperan aprobación. */
   signup: boolean; review: number;
+  /** Avisos de la puerta sin ver, y personas con el pago pendiente. */
+  alerts: number; unpaid: number;
 };
 
 /** La puerta abre 6 horas antes del inicio (por si se escanea en prueba de acceso) y cierra a la hora de fin. */
@@ -21,6 +23,8 @@ const SELECT = `
     count(a.id) FILTER (WHERE a.used_at IS NOT NULL)::int AS inside,
     count(a.id) FILTER (WHERE NOT a.cancelled AND a.status = 'approved' AND a.sent_at IS NULL)::int AS pending,
     count(a.id) FILTER (WHERE a.status = 'pending')::int AS review,
+    (SELECT count(*) FROM alerts x WHERE x.event_id = e.id)::int AS alerts,
+    (SELECT count(*) FROM attendees x JOIN ticket_types t ON t.id = x.type_id WHERE x.event_id = e.id AND NOT x.cancelled AND x.status = 'approved' AND x.paid_at IS NULL AND t.kind = 'paid' AND t.price > 0)::int AS unpaid,
     COALESCE((SELECT json_agg(json_build_object('id', t.id, 'name', t.name, 'color', t.color, 'drinks', t.drinks, 'kind', t.kind, 'price', t.price,
         'total', (SELECT count(*) FROM attendees x WHERE x.type_id = t.id AND NOT x.cancelled AND x.status = 'approved'),
         'inside', (SELECT count(*) FROM attendees x WHERE x.type_id = t.id AND x.used_at IS NOT NULL)) ORDER BY t.pos, t.id)

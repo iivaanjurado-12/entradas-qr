@@ -2,6 +2,7 @@ import { route, UserError } from '@/lib/api';
 import { listParties } from '@/lib/events';
 import { q } from '@/lib/db';
 import { syncPeople } from '@/lib/registry';
+import { partyStats } from '@/lib/stats';
 import { plain, TYPE_COLORS } from '@/lib/types';
 
 type Body = { id?: number; name?: string; date?: string; from?: string; to?: string; place?: string; message?: string; color?: string; poster?: string | null; types?: TypeBody[]; signup?: boolean };
@@ -93,17 +94,22 @@ export const DELETE = route<{ id: number; mode: string; confirm: string }>('owne
   if (b.mode === 'reset') {
     await q('UPDATE attendees SET used_at = NULL, used_door = NULL, used_scan = NULL WHERE event_id = $1', [id]);
     await q('DELETE FROM scans WHERE event_id = $1', [id]);
+    await q('DELETE FROM alerts WHERE event_id = $1', [id]);
   } else if (b.mode === 'delete') {
     await syncPeople(id);
-    // Guardar la asistencia y borrar la fiesta va en una sola operación: o las dos cosas o ninguna.
+    const stats = await partyStats(id);
+    if (!stats) return;
+    // Guardar el resumen, la asistencia y borrar la fiesta va en una sola operación: o todo o nada.
     await q(
-      `WITH saved AS (
-         INSERT INTO history (person_id, party, starts_at, entered_at, type, reviewed_by)
-         SELECT a.person_id, e.name, e.starts_at, a.used_at, t.name, a.reviewed_by FROM attendees a JOIN events e ON e.id = a.event_id LEFT JOIN ticket_types t ON t.id = a.type_id
+      `WITH summary AS (
+         INSERT INTO summaries (name, starts_at, data) SELECT name, starts_at, $2::jsonb FROM events WHERE id = $1 RETURNING id
+       ), saved AS (
+         INSERT INTO history (person_id, party, starts_at, entered_at, type, reviewed_by, summary_id)
+         SELECT a.person_id, e.name, e.starts_at, a.used_at, t.name, a.reviewed_by, (SELECT id FROM summary) FROM attendees a JOIN events e ON e.id = a.event_id LEFT JOIN ticket_types t ON t.id = a.type_id
          WHERE e.id = $1 AND a.person_id IS NOT NULL AND (NOT a.cancelled OR a.used_at IS NOT NULL)
        )
        DELETE FROM events WHERE id = $1`,
-      [id],
+      [id, JSON.stringify(stats)],
     );
   } else throw new UserError('Acción desconocida');
 });

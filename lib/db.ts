@@ -156,11 +156,52 @@ ALTER TABLE promoters ADD COLUMN IF NOT EXISTS access_id INTEGER REFERENCES acce
 CREATE UNIQUE INDEX IF NOT EXISTS promoters_access ON promoters (event_id, access_id);
 `;
 
+const V8 = `
+ALTER TABLE attendees ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ;
+CREATE TABLE IF NOT EXISTS payments (
+  id SERIAL PRIMARY KEY,
+  event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  attendee_id INTEGER REFERENCES attendees(id) ON DELETE SET NULL,
+  cents INTEGER NOT NULL,
+  method TEXT NOT NULL,
+  by_name TEXT NOT NULL,
+  access_id INTEGER REFERENCES accesses(id) ON DELETE SET NULL,
+  at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  scan_id TEXT UNIQUE,
+  voided_at TIMESTAMPTZ,
+  voided_by TEXT
+);
+CREATE INDEX IF NOT EXISTS payments_event ON payments (event_id);
+CREATE INDEX IF NOT EXISTS payments_attendee ON payments (attendee_id);
+CREATE TABLE IF NOT EXISTS alerts (
+  id SERIAL PRIMARY KEY,
+  event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  attendee_id INTEGER REFERENCES attendees(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,
+  door TEXT NOT NULL,
+  at TIMESTAMPTZ NOT NULL,
+  other_door TEXT,
+  other_at TIMESTAMPTZ,
+  scan_id TEXT NOT NULL,
+  UNIQUE (scan_id, kind)
+);
+CREATE INDEX IF NOT EXISTS alerts_event ON alerts (event_id);
+CREATE TABLE IF NOT EXISTS summaries (
+  id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  starts_at TIMESTAMPTZ,
+  data JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE history ADD COLUMN IF NOT EXISTS summary_id INTEGER REFERENCES summaries(id) ON DELETE SET NULL;
+`;
+
 /** Crea o actualiza las tablas. Todo va en una transacción: o se aplica entero o nada. */
 async function migrate(pool: Pool) {
   const { rows } = await pool.query(`SELECT EXISTS (SELECT 1 FROM information_schema.columns
-    WHERE table_schema = current_schema() AND table_name = 'history' AND column_name = 'reviewed_by') AS done`);
-  if (!rows[0].done) await pool.query(V1 + V2 + V3 + V4 + V5 + V6 + V7);
+    WHERE table_schema = current_schema() AND table_name = 'history' AND column_name = 'summary_id') AS done`);
+  if (!rows[0].done) await pool.query(V1 + V2 + V3 + V4 + V5 + V6 + V7 + V8);
 }
 
 const g = globalThis as unknown as { pool?: Pool; ready?: Promise<unknown> };
@@ -221,4 +262,5 @@ export type Attendee = {
   used_at: string | null;
   used_door: string | null;
   used_scan: string | null;
+  paid_at: string | null;
 };
